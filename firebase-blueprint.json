@@ -1,0 +1,86 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Minimal non-PII user profile anchoring ownership for cloud park saves.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "ParkSave": {
+      "title": "ParkSave",
+      "description": "Full structured cloud save snapshot for PARK EMPIRE 3D synchronized across PC and Android.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "slotId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "parkName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "version": { "type": "number" },
+        "savedAt": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "money": { "type": "number" },
+        "xp": { "type": "number" },
+        "level": { "type": "number" },
+        "reputation": { "type": "number" },
+        "satisfaction": { "type": "number" },
+        "day": { "type": "number" },
+        "timeOfDay": { "type": "number" },
+        "weather": { "type": "string", "enum": ["sunny", "cloudy", "rain", "fog"] },
+        "autoWeather": { "type": "boolean" },
+        "parkTicketPrice": { "type": "number" },
+        "marketingBudget": { "type": "number" },
+        "buildings": { "type": "array" },
+        "paths": { "type": "array" },
+        "staff": { "type": "array" },
+        "zones": { "type": "array" },
+        "economyHistory": { "type": "array" },
+        "quests": { "type": "array" },
+        "achievements": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "slotId",
+        "slotName",
+        "parkName",
+        "version",
+        "savedAt",
+        "money",
+        "xp",
+        "level",
+        "reputation",
+        "day",
+        "timeOfDay",
+        "weather",
+        "autoWeather",
+        "parkTicketPrice",
+        "marketingBudget",
+        "buildings",
+        "paths",
+        "staff",
+        "zones",
+        "economyHistory",
+        "quests",
+        "achievements",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User root profile document owned exclusively by the authenticated user."
+    },
+    "/users/{userId}/saves/{saveId}": {
+      "schema": { "$ref": "#/entities/ParkSave" },
+      "description": "Structured cross-device cloud save snapshots owned by the authenticated user."
+    }
+  }
+}

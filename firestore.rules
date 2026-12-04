@@ -1,0 +1,182 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWeather(w) {
+      return w is string && w.size() <= 16 && (w == 'sunny' || w == 'cloudy' || w == 'rain' || w == 'fog');
+    }
+
+    function isValidParkSave(data, userId, saveId) {
+      return data.keys().hasAll([
+          'ownerId', 'slotId', 'slotName', 'parkName', 'version', 'savedAt',
+          'money', 'xp', 'level', 'reputation', 'day', 'timeOfDay',
+          'weather', 'autoWeather', 'parkTicketPrice', 'marketingBudget',
+          'buildings', 'paths', 'staff', 'zones', 'economyHistory',
+          'quests', 'achievements', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'slotId', 'slotName', 'parkName', 'version', 'savedAt',
+          'money', 'xp', 'level', 'reputation', 'satisfaction', 'day', 'timeOfDay',
+          'weather', 'autoWeather', 'parkTicketPrice', 'marketingBudget',
+          'buildings', 'paths', 'staff', 'zones', 'economyHistory',
+          'quests', 'achievements', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1
+        && data.ownerId.size() <= 128
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.slotId)
+        && data.slotId == saveId
+        && data.slotName is string
+        && data.slotName.size() >= 1
+        && data.slotName.size() <= 80
+        && data.parkName is string
+        && data.parkName.size() >= 1
+        && data.parkName.size() <= 80
+        && data.version is number
+        && data.version >= 1
+        && data.savedAt is string
+        && data.savedAt.size() >= 1
+        && data.savedAt.size() <= 64
+        && data.money is number
+        && data.xp is number
+        && data.level is number
+        && data.level >= 1
+        && data.reputation is number
+        && (!('satisfaction' in data) || data.satisfaction is number)
+        && data.day is number
+        && data.day >= 1
+        && data.timeOfDay is number
+        && isValidWeather(data.weather)
+        && data.autoWeather is bool
+        && data.parkTicketPrice is number
+        && data.marketingBudget is number
+        && data.buildings is list
+        && data.buildings.size() <= 500
+        && (data.buildings.size() == 0 || data.buildings[0] is map)
+        && data.paths is list
+        && data.paths.size() <= 1500
+        && (data.paths.size() == 0 || data.paths[0] is map)
+        && data.staff is list
+        && data.staff.size() <= 60
+        && (data.staff.size() == 0 || data.staff[0] is map)
+        && data.zones is list
+        && data.zones.size() <= 20
+        && (data.zones.size() == 0 || data.zones[0] is map)
+        && data.economyHistory is list
+        && data.economyHistory.size() <= 120
+        && (data.economyHistory.size() == 0 || data.economyHistory[0] is map)
+        && data.quests is list
+        && data.quests.size() <= 40
+        && (data.quests.size() == 0 || data.quests[0] is map)
+        && data.achievements is list
+        && data.achievements.size() <= 40
+        && (data.achievements.size() == 0 || data.achievements[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+
+      match /saves/{saveId} {
+        allow get: if isValidId(userId)
+          && isValidId(saveId)
+          && isOwner(userId)
+          && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(saveId)
+          && isOwner(userId)
+          && isValidParkSave(incoming(), userId, saveId)
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(saveId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid
+          && isValidParkSave(incoming(), userId, saveId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().ownerId == existing().ownerId
+          && incoming().slotId == existing().slotId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'slotName', 'parkName', 'version', 'savedAt',
+            'money', 'xp', 'level', 'reputation', 'satisfaction', 'day', 'timeOfDay',
+            'weather', 'autoWeather', 'parkTicketPrice', 'marketingBudget',
+            'buildings', 'paths', 'staff', 'zones', 'economyHistory',
+            'quests', 'achievements', 'updatedAt'
+          ]);
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(saveId)
+          && isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

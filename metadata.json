@@ -1,0 +1,8 @@
+{
+  "name": "PARK EMPIRE 3D",
+  "description": "Game mô phỏng xây dựng, kinh doanh và quản lý công viên giải trí 3D chuyên nghiệp với đồ họa thời gian thực, NPC thông minh và hệ thống kinh tế sâu sắc.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
