@@ -550,30 +550,45 @@ export function getProceduralTextures(
   shCtx.fillRect(0, 0, 128, 128);
   const contactShadowMap = new THREE.CanvasTexture(shadowCanvas);
 
-  // 11. Multi-frequency Water Normal Map
-  const [waterCanvas, waCtx] = createCanvas(256, 256);
-  const waterHeights = new Float32Array(256 * 256);
-  for (let y = 0; y < 256; y++) {
-    for (let x = 0; x < 256; x++) {
-      const u = (x / 256) * Math.PI * 2;
-      const v = (y / 256) * Math.PI * 2;
-      const w1 = Math.sin(u * 3 + v * 2) * 0.35;
-      const w2 = Math.cos(v * 5 - u * 3) * 0.28;
-      const w3 = Math.sin(u * 9 + v * 7) * 0.14;
-      waterHeights[y * 256 + x] = (w1 + w2 + w3) * 0.5 + 0.5;
+  // 11. Multi-octave Organic Tileable Water Normal Map
+  const wRes = isMobile ? 256 : 512;
+  const [waterCanvas, waCtx] = createCanvas(wRes, wRes);
+  const waterHeights = new Float32Array(wRes * wRes);
+  const waveModes: [number, number, number, number][] = [
+    [2, 3, 0.28, 0.4],
+    [-4, 3, 0.24, 1.3],
+    [5, -4, 0.18, 2.1],
+    [7, 6, 0.13, 0.9],
+    [-9, 5, 0.09, 2.8],
+    [13, -11, 0.06, 1.7],
+    [-17, -14, 0.04, 0.5],
+  ];
+  for (let y = 0; y < wRes; y++) {
+    const v = (y / wRes) * Math.PI * 2;
+    for (let x = 0; x < wRes; x++) {
+      const u = (x / wRes) * Math.PI * 2;
+      let h = 0;
+      for (let m = 0; m < waveModes.length; m++) {
+        const [kx, ky, amp, ph] = waveModes[m];
+        const s = Math.sin(u * kx + v * ky + ph);
+        // Slightly sharper crests & flatter troughs like real trochoidal capillary ripples
+        h += (s + 0.22 * Math.sin(2 * (u * kx + v * ky + ph))) * amp;
+      }
+      waterHeights[y * wRes + x] = h * 0.5 + 0.5;
     }
   }
-  const waImg = waCtx.createImageData(256, 256);
-  for (let y = 0; y < 256; y++) {
-    for (let x = 0; x < 256; x++) {
-      const xm = (x - 1 + 256) % 256;
-      const xp = (x + 1) % 256;
-      const ym = (y - 1 + 256) % 256;
-      const yp = (y + 1) % 256;
-      const dx = (waterHeights[y * 256 + xp] - waterHeights[y * 256 + xm]) * 2.2;
-      const dy = (waterHeights[yp * 256 + x] - waterHeights[ym * 256 + x]) * 2.2;
+  const waImg = waCtx.createImageData(wRes, wRes);
+  const wStrength = isMobile ? 2.5 : 3.2;
+  for (let y = 0; y < wRes; y++) {
+    for (let x = 0; x < wRes; x++) {
+      const xm = (x - 1 + wRes) % wRes;
+      const xp = (x + 1) % wRes;
+      const ym = (y - 1 + wRes) % wRes;
+      const yp = (y + 1) % wRes;
+      const dx = (waterHeights[y * wRes + xp] - waterHeights[y * wRes + xm]) * wStrength;
+      const dy = (waterHeights[yp * wRes + x] - waterHeights[ym * wRes + x]) * wStrength;
       const len = Math.sqrt(dx * dx + dy * dy + 1);
-      const idx = (y * 256 + x) * 4;
+      const idx = (y * wRes + x) * 4;
       waImg.data[idx] = Math.round(((-dx / len) * 0.5 + 0.5) * 255);
       waImg.data[idx + 1] = Math.round(((-dy / len) * 0.5 + 0.5) * 255);
       waImg.data[idx + 2] = Math.round(((1 / len) * 0.5 + 0.5) * 255);
@@ -585,7 +600,7 @@ export function getProceduralTextures(
   waterNormalMap.colorSpace = THREE.NoColorSpace;
   waterNormalMap.wrapS = THREE.RepeatWrapping;
   waterNormalMap.wrapT = THREE.RepeatWrapping;
-  waterNormalMap.repeat.set(3, 3);
+  waterNormalMap.repeat.set(3.5, 3.5);
   waterNormalMap.anisotropy = maxAnisotropy;
 
   // 12. Foliage Leaf Cluster Texture + Alpha Cutout Map for AAA Trees

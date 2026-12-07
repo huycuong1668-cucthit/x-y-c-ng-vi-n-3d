@@ -17,6 +17,11 @@ import {
   UserMinus,
   Shield,
   Box,
+  Eye,
+  Footprints,
+  RefreshCw,
+  User,
+  Sparkles,
 } from 'lucide-react';
 import { BUILDING_MAP, PALETTE_SWATCHES, STAFF_ROLE_INFO } from '../data/catalog';
 import { useBuildingThumbnail, useStaffThumbnail } from '../engine/thumbnails';
@@ -41,7 +46,37 @@ const RIDE_CAM_IDS = new Set([
   'viking_pendulum',
   'pirate_ship',
   'carousel',
+  'splash_flume',
+  'top_spin',
+  'space_shuttle',
 ]);
+
+const AGE_GROUP_LABELS: Record<string, string> = {
+  child: 'Trẻ em',
+  teen: 'Thiếu niên',
+  adult: 'Người lớn',
+  senior: 'Người cao tuổi',
+};
+
+const NPC_STATE_LABELS: Record<string, string> = {
+  entering: 'Vừa vào cổng',
+  walking: 'Đang dạo công viên',
+  queuing: 'Đang xếp hàng',
+  riding: 'Đang vui chơi',
+  eating: 'Đang ăn uống',
+  shopping: 'Đang mua sắm',
+  resting: 'Đang nghỉ ngơi',
+  photo: 'Đang chụp ảnh',
+  leaving: 'Đang ra về',
+};
+
+const NPC_MOOD_META: Record<string, { label: string; cls: string }> = {
+  thrilled: { label: 'Phấn khích', cls: 'bg-amber-500/20 text-amber-300 border-amber-400/35' },
+  happy: { label: 'Vui vẻ', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/35' },
+  neutral: { label: 'Bình thường', cls: 'bg-slate-500/20 text-slate-300 border-white/15' },
+  tired: { label: 'Hơi mệt', cls: 'bg-sky-500/20 text-sky-300 border-sky-400/35' },
+  upset: { label: 'Không hài lòng', cls: 'bg-rose-500/20 text-rose-300 border-rose-400/35' },
+};
 
 const CROWD_META: Record<CrowdLevel, { label: string; badgeClass: string; barClass: string }> = {
   thoang: {
@@ -99,6 +134,8 @@ export const RightPanel: React.FC = () => {
   const notifications = useParkStore((s) => s.notifications);
   const selectedBuildingUid = useParkStore((s) => s.selectedBuildingUid);
   const selectedStaffId = useParkStore((s) => s.selectedStaffId);
+  const selectedNpcId = useParkStore((s) => s.selectedNpcId);
+  const followTarget = useParkStore((s) => s.followTarget);
   const buildings = useParkStore((s) => s.buildings);
   const paths = useParkStore((s) => s.paths);
   const npcs = useParkStore((s) => s.npcs);
@@ -107,21 +144,28 @@ export const RightPanel: React.FC = () => {
   const fires = useParkStore((s) => s.fires);
   const fireTrucks = useParkStore((s) => s.fireTrucks);
   const firefighters = useParkStore((s) => s.firefighters);
+  const trams = useParkStore((s) => s.trams);
+  const parade = useParkStore((s) => s.parade);
   const zones = useParkStore((s) => s.zones);
   const timeOfDay = useParkStore((s) => s.timeOfDay);
   const cameraMode = useParkStore((s) => s.cameraMode);
   const rideCameraUid = useParkStore((s) => s.rideCameraUid);
+  const fireworksActive = useParkStore((s) => s.fireworksActive);
 
   const claimQuestReward = useParkStore((s) => s.claimQuestReward);
   const dismissNotification = useParkStore((s) => s.dismissNotification);
   const selectPlacedBuilding = useParkStore((s) => s.selectPlacedBuilding);
   const selectStaffMember = useParkStore((s) => s.selectStaffMember);
+  const selectNpcVisitor = useParkStore((s) => s.selectNpcVisitor);
+  const setFollowTarget = useParkStore((s) => s.setFollowTarget);
+  const cycleFollowCharacter = useParkStore((s) => s.cycleFollowCharacter);
   const updateBuilding = useParkStore((s) => s.updateBuilding);
   const upgradeBuilding = useParkStore((s) => s.upgradeBuilding);
   const repairBuilding = useParkStore((s) => s.repairBuilding);
   const demolishBuilding = useParkStore((s) => s.demolishBuilding);
   const setToolMode = useParkStore((s) => s.setToolMode);
   const setRideCameraUid = useParkStore((s) => s.setRideCameraUid);
+  const toggleFireworks = useParkStore((s) => s.toggleFireworks);
   const copySelectedBuilding = useParkStore((s) => s.copySelectedBuilding);
   const panCameraTo = useParkStore((s) => s.panCameraTo);
   const isPlacementValid = useParkStore((s) => s.isPlacementValid);
@@ -134,6 +178,20 @@ export const RightPanel: React.FC = () => {
   const selectedBuilding = buildings.find((b) => b.uid === selectedBuildingUid);
   const selectedDef = selectedBuilding ? BUILDING_MAP.get(selectedBuilding.defId) : null;
   const selectedStaff = !selectedBuilding && selectedStaffId ? staff.find((m) => m.id === selectedStaffId) : null;
+  const selectedNpc =
+    !selectedBuilding && !selectedStaff && selectedNpcId !== null
+      ? npcs.find((n) => n.id === selectedNpcId) ?? null
+      : null;
+  const selectedNpcTargetDef = selectedNpc?.targetBuildingUid
+    ? (() => {
+        const tb = buildings.find((b) => b.uid === selectedNpc.targetBuildingUid);
+        return tb ? BUILDING_MAP.get(tb.defId) ?? null : null;
+      })()
+    : null;
+  const followedNpc =
+    followTarget?.kind === 'npc' ? npcs.find((n) => n.id === Number(followTarget.id)) ?? null : null;
+  const followedStaff =
+    followTarget?.kind === 'staff' ? staff.find((m) => m.id === String(followTarget.id)) ?? null : null;
   const activeRideBuilding = rideCameraUid ? buildings.find((b) => b.uid === rideCameraUid) : null;
   const activeRideDef = activeRideBuilding ? BUILDING_MAP.get(activeRideBuilding.defId) : null;
 
@@ -196,9 +254,14 @@ export const RightPanel: React.FC = () => {
     }
 
     // NPCs
-    ctx.fillStyle = '#fde047';
     for (const n of npcs) {
-      ctx.fillRect(toPx(n.x), toPy(n.z), 1.6, 1.6);
+      if (n.id === selectedNpcId) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(toPx(n.x) - 1.5, toPy(n.z) - 1.5, 3, 3);
+      } else {
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(toPx(n.x), toPy(n.z), 1.6, 1.6);
+      }
     }
 
     // Staff Markers
@@ -210,7 +273,9 @@ export const RightPanel: React.FC = () => {
             ? '#60a5fa'
             : m.role === 'clown'
               ? '#f43f5e'
-              : '#38bdf8';
+              : m.role === 'vendor'
+                ? '#f472b6'
+                : '#38bdf8';
       ctx.fillRect(toPx(m.x ?? 0) - 1.5, toPy(m.z ?? 30) - 1.5, 3, 3);
     }
 
@@ -242,7 +307,17 @@ export const RightPanel: React.FC = () => {
       ctx.fillStyle = '#fb923c';
       ctx.fillRect(toPx(ff.x) - 1.5, toPy(ff.z) - 1.5, 3, 3);
     }
-  }, [buildings, paths, npcs, staff, pickpockets, fires, fireTrucks, firefighters, zones, selectedBuildingUid, selectedStaffId]);
+
+    // Sightseeing Trams & Parade
+    for (const tr of trams) {
+      ctx.fillStyle = '#06b6d4';
+      ctx.fillRect(toPx(tr.x) - 2.5, toPy(tr.z) - 2.5, 5, 5);
+    }
+    if (parade?.active) {
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(toPx(parade.x) - 3, toPy(parade.z) - 3, 6, 6);
+    }
+  }, [buildings, paths, npcs, staff, pickpockets, fires, fireTrucks, firefighters, trams, parade, zones, selectedBuildingUid, selectedStaffId, selectedNpcId]);
 
   const handleMinimapClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -266,11 +341,58 @@ export const RightPanel: React.FC = () => {
   return (
     <>
       {/* Top-center Toasts / Banners on Mobile & Tablet */}
-      {isCompactLayout && (rideCameraUid || cameraMode === 'firstperson' || notifications.length > 0) && (
+      {isCompactLayout && (rideCameraUid || followTarget || cameraMode === 'firstperson' || notifications.length > 0) && (
         <div
           className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 flex w-[min(380px,92vw)] flex-col gap-1.5"
           style={{ top: 'calc(max(8px, env(safe-area-inset-top, 8px)) + 54px)' }}
         >
+          {followTarget && (followedNpc || followedStaff) && (
+            <div className="pointer-events-auto rounded-xl border border-cyan-400/40 bg-[#090e1a]/95 p-2.5 text-xs text-slate-200 shadow-2xl space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold text-cyan-300 flex items-center gap-1.5 truncate">
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                    {followedStaff
+                      ? `${followedStaff.name} (${STAFF_ROLE_INFO[followedStaff.role].label})`
+                      : followedNpc?.displayName
+                        ? `${followedNpc.displayName} (TikTok Live)`
+                        : `Khách #${followedNpc?.id} (${AGE_GROUP_LABELS[followedNpc?.ageGroup ?? 'adult']})`}
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {followTarget.mode === 'pov' ? 'Góc nhìn mắt (Thứ 1)' : 'Theo sát nhân vật (Thứ 3)'} · Vuốt để xoay góc nhìn
+                  </div>
+                </div>
+                <button
+                  onClick={() => setFollowTarget(null)}
+                  className="min-h-[36px] rounded-lg bg-rose-500 px-2.5 text-xs font-bold text-white shrink-0"
+                >
+                  Thoát
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  onClick={() =>
+                    setFollowTarget({
+                      ...followTarget,
+                      mode: followTarget.mode === 'pov' ? 'follow' : 'pov',
+                    })
+                  }
+                  className="flex min-h-[36px] items-center justify-center gap-1 rounded-lg bg-cyan-500/20 text-[11px] font-semibold text-cyan-200"
+                >
+                  <Footprints className="w-3.5 h-3.5" />
+                  {followTarget.mode === 'pov' ? 'Sang Theo sát' : 'Sang Góc mắt'}
+                </button>
+                <button
+                  onClick={cycleFollowCharacter}
+                  className="flex min-h-[36px] items-center justify-center gap-1 rounded-lg bg-white/10 text-[11px] font-semibold text-slate-200"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Đổi nhân vật
+                </button>
+              </div>
+            </div>
+          )}
+
           {rideCameraUid && activeRideDef && (
             <div className="pointer-events-auto flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-[#090e1a]/95 p-2.5 text-xs text-slate-200 shadow-2xl">
               <div className="min-w-0">
@@ -288,7 +410,7 @@ export const RightPanel: React.FC = () => {
             </div>
           )}
 
-          {cameraMode === 'firstperson' && !rideCameraUid && (
+          {cameraMode === 'firstperson' && !rideCameraUid && !followTarget && (
             <div className="pointer-events-auto rounded-xl border border-indigo-400/30 bg-[#090e1a]/92 px-3 py-2 text-xs text-slate-200 shadow-xl">
               <div className="font-semibold text-indigo-300">Chế độ Đi bộ</div>
               <p className="mt-0.5 text-[11px] text-slate-400">Dùng joystick trái để bước đi và vuốt màn hình để nhìn.</p>
@@ -367,6 +489,62 @@ export const RightPanel: React.FC = () => {
             : undefined
         }
       >
+        {!isCompactLayout && followTarget && (followedNpc || followedStaff) && (
+          <div className="pointer-events-auto rounded-xl border border-cyan-400/45 bg-[#090e1a]/95 p-3 text-xs text-slate-200 shadow-2xl space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-semibold text-cyan-300 flex items-center gap-1.5 truncate">
+                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                  {followedStaff
+                    ? `${followedStaff.name}`
+                    : followedNpc?.displayName
+                      ? `${followedNpc.displayName} (Live)`
+                      : `Khách tham quan #${followedNpc?.id}`}
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-400 leading-snug">
+                  {followedStaff
+                    ? `${STAFF_ROLE_INFO[followedStaff.role].label} · ${followedStaff.currentTask ?? 'Đang làm nhiệm vụ'}`
+                    : `${followedNpc?.gender === 'female' ? 'Nữ · ' : followedNpc?.gender === 'male' ? 'Nam · ' : ''}${AGE_GROUP_LABELS[followedNpc?.ageGroup ?? 'adult']} · ${
+                        followedNpc?.ridingTramId
+                          ? 'Đang ngồi Xe điện Tham Quan'
+                          : NPC_STATE_LABELS[followedNpc?.state ?? 'walking'] ?? 'Đang tham quan'
+                      }`}
+                </p>
+              </div>
+              <button
+                onClick={() => setFollowTarget(null)}
+                className="rounded-lg bg-rose-500 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-rose-400 shrink-0"
+              >
+                Thoát
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                onClick={() =>
+                  setFollowTarget({
+                    ...followTarget,
+                    mode: followTarget.mode === 'pov' ? 'follow' : 'pov',
+                  })
+                }
+                className="flex items-center justify-center gap-1 rounded-lg bg-cyan-500/20 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/30"
+              >
+                <Footprints className="w-3.5 h-3.5" />
+                {followTarget.mode === 'pov' ? 'Chuyển Theo sát' : 'Chuyển Góc mắt'}
+              </button>
+              <button
+                onClick={cycleFollowCharacter}
+                className="flex items-center justify-center gap-1 rounded-lg bg-white/10 py-1.5 text-[11px] font-semibold text-slate-200 hover:bg-white/15"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Đổi nhân vật
+              </button>
+            </div>
+            <div className="text-[10px] text-slate-400">
+              Kéo chuột để nhìn xung quanh · Nhấn Esc để thoát.
+            </div>
+          </div>
+        )}
+
         {!isCompactLayout && rideCameraUid && activeRideDef && (
           <div className="pointer-events-auto flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-[#090e1a]/95 p-3 text-xs text-slate-200 shadow-2xl">
             <div>
@@ -385,7 +563,7 @@ export const RightPanel: React.FC = () => {
           </div>
         )}
 
-        {!isCompactLayout && cameraMode === 'firstperson' && !rideCameraUid && (
+        {!isCompactLayout && cameraMode === 'firstperson' && !rideCameraUid && !followTarget && (
           <div className="pointer-events-auto rounded-xl border border-indigo-400/30 bg-[#090e1a]/92 p-3 text-xs text-slate-200 shadow-xl">
             <div className="font-semibold text-indigo-300">Chế độ Đi bộ (First-Person)</div>
             <p className="mt-1 text-slate-400">Dùng phím WASD để di chuyển và kéo chuột để nhìn xung quanh công viên.</p>
@@ -554,6 +732,40 @@ export const RightPanel: React.FC = () => {
               />
             </div>
 
+            {/* Character POV Camera */}
+            <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
+              <button
+                onClick={() =>
+                  setFollowTarget({ kind: 'staff', id: selectedStaff.id, mode: 'pov' })
+                }
+                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold transition-colors whitespace-nowrap ${
+                  followTarget?.kind === 'staff' &&
+                  followTarget.id === selectedStaff.id &&
+                  followTarget.mode === 'pov'
+                    ? 'bg-cyan-500 text-slate-950'
+                    : 'bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/30'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Góc nhìn mắt
+              </button>
+              <button
+                onClick={() =>
+                  setFollowTarget({ kind: 'staff', id: selectedStaff.id, mode: 'follow' })
+                }
+                className={`flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold transition-colors whitespace-nowrap ${
+                  followTarget?.kind === 'staff' &&
+                  followTarget.id === selectedStaff.id &&
+                  followTarget.mode === 'follow'
+                    ? 'bg-cyan-500 text-slate-950'
+                    : 'bg-white/10 text-slate-200 hover:bg-white/15'
+                }`}
+              >
+                <Footprints className="w-3.5 h-3.5" />
+                Theo sát
+              </button>
+            </div>
+
             {/* Actions */}
             <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
               <button
@@ -581,6 +793,169 @@ export const RightPanel: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* Selected NPC Visitor 3D Inspector */}
+        {selectedNpc && (() => {
+          const moodInfo = NPC_MOOD_META[selectedNpc.mood] ?? NPC_MOOD_META.neutral;
+          const isFollowingThisNpc =
+            followTarget?.kind === 'npc' && Number(followTarget.id) === selectedNpc.id;
+          return (
+            <div className="pointer-events-auto rounded-xl border border-cyan-400/35 bg-[#090e1a]/95 p-3.5 text-xs shadow-2xl space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/15"
+                    style={{ backgroundColor: `#${selectedNpc.shirtColor.toString(16).padStart(6, '0')}33` }}
+                  >
+                    <User
+                      className="w-5 h-5"
+                      style={{ color: `#${selectedNpc.shirtColor.toString(16).padStart(6, '0')}` }}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display text-sm font-bold text-white truncate">
+                      {selectedNpc.displayName || `Khách tham quan #${selectedNpc.id}`}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                      {selectedNpc.isLiveViewer && (
+                        <span className="rounded bg-pink-500/20 border border-pink-400/35 px-1.5 py-0.5 text-[10px] font-bold text-pink-300">
+                          TikTok Live
+                        </span>
+                      )}
+                      {selectedNpc.gender && (
+                        <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-slate-200">
+                          {selectedNpc.gender === 'female' ? 'Nữ' : 'Nam'}
+                        </span>
+                      )}
+                      <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium text-slate-200">
+                        {AGE_GROUP_LABELS[selectedNpc.ageGroup] ?? 'Người lớn'}
+                      </span>
+                      <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${moodInfo.cls}`}>
+                        {moodInfo.label}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  onClick={() => selectNpcVisitor(null)}
+                  className="text-slate-400 hover:text-white shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2 space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-400">Hoạt động</span>
+                  <span className="font-semibold text-cyan-300 truncate max-w-[165px]">
+                    {selectedNpc.ridingTramId
+                      ? 'Đang đi Xe điện Tham Quan'
+                      : NPC_STATE_LABELS[selectedNpc.state] ?? 'Tham quan'}
+                  </span>
+                </div>
+                {selectedNpc.ridingTramId && (
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">Phương tiện</span>
+                    <span className="font-medium text-cyan-200 truncate max-w-[165px]">
+                      Xe điện Tham Quan #{Math.max(1, trams.findIndex((t) => t.id === selectedNpc.ridingTramId) + 1)}
+                    </span>
+                  </div>
+                )}
+                {selectedNpcTargetDef && (
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">Điểm đến</span>
+                    <span className="font-medium text-slate-200 truncate max-w-[165px]">
+                      {selectedNpcTargetDef.name}
+                    </span>
+                  </div>
+                )}
+                {selectedNpc.isLiveViewer && selectedNpc.petSpecies && selectedNpc.petSpecies !== 'none' && (
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-400">Thú cưng</span>
+                    <span className="font-medium text-amber-300 capitalize">{selectedNpc.petSpecies}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 rounded-lg bg-white/5 p-2 font-mono-num">
+                <div>
+                  <div className="text-[10px] text-slate-400">
+                    {selectedNpc.isLiveViewer ? 'Tiền game hiện có' : 'Tiền mang theo'}
+                  </div>
+                  <div className="text-sm font-bold text-emerald-400">${Math.round(selectedNpc.cash)}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-slate-400">
+                    {selectedNpc.isLiveViewer ? 'Quà / Thưởng xem' : 'Hài lòng'}
+                  </div>
+                  <div className="text-sm font-bold text-amber-300">
+                    {selectedNpc.isLiveViewer
+                      ? `💎${selectedNpc.totalGiftsValue ?? 0} · +$${selectedNpc.watchEarnings ?? 0}`
+                      : `${Math.round(selectedNpc.satisfaction)}%`}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 text-[10px]">
+                <div className="flex justify-between text-slate-300">
+                  <span>Năng lượng</span>
+                  <span className="font-mono-num">{Math.round(selectedNpc.energy)}%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-400"
+                    style={{ width: `${Math.min(100, Math.max(0, selectedNpc.energy))}%` }}
+                  />
+                </div>
+                <div className="flex justify-between text-slate-300 pt-0.5">
+                  <span>Cơn đói / Khát</span>
+                  <span className="font-mono-num">
+                    {Math.round(selectedNpc.hunger)}% / {Math.round(selectedNpc.thirst)}%
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
+                <button
+                  onClick={() => setFollowTarget({ kind: 'npc', id: selectedNpc.id, mode: 'pov' })}
+                  className={`flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold transition-colors whitespace-nowrap ${
+                    isFollowingThisNpc && followTarget?.mode === 'pov'
+                      ? 'bg-cyan-500 text-slate-950'
+                      : 'bg-cyan-500/20 text-cyan-200 hover:bg-cyan-500/30'
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Góc nhìn mắt
+                </button>
+                <button
+                  onClick={() => setFollowTarget({ kind: 'npc', id: selectedNpc.id, mode: 'follow' })}
+                  className={`flex items-center justify-center gap-1 rounded-lg py-1.5 font-semibold transition-colors whitespace-nowrap ${
+                    isFollowingThisNpc && followTarget?.mode === 'follow'
+                      ? 'bg-cyan-500 text-slate-950'
+                      : 'bg-white/10 text-slate-200 hover:bg-white/15'
+                  }`}
+                >
+                  <Footprints className="w-3.5 h-3.5" />
+                  Theo sát
+                </button>
+                <button
+                  onClick={() => panCameraTo(selectedNpc.x, selectedNpc.z)}
+                  className="flex items-center justify-center gap-1 rounded-lg bg-white/5 py-1.5 text-slate-200 hover:bg-white/10 whitespace-nowrap"
+                >
+                  <Crosshair className="w-3.5 h-3.5" />
+                  Đi tới vị trí
+                </button>
+                <button
+                  onClick={cycleFollowCharacter}
+                  className="flex items-center justify-center gap-1 rounded-lg bg-white/5 py-1.5 text-slate-200 hover:bg-white/10 whitespace-nowrap"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Đổi người
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Selected Building Inspector */}
         {selectedBuilding && selectedDef && crowdMetrics && crowdStyle && (
@@ -927,6 +1302,20 @@ export const RightPanel: React.FC = () => {
                 {rideCameraUid === selectedBuilding.uid
                   ? 'Thoát góc nhìn trên trò chơi'
                   : 'Ngồi thử trò chơi (Ride Cam)'}
+              </button>
+            )}
+
+            {selectedBuilding.defId === 'firework_plaza' && (
+              <button
+                onClick={() => toggleFireworks()}
+                className={`flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                  fireworksActive
+                    ? 'bg-rose-500 text-white hover:bg-rose-400'
+                    : 'bg-amber-500 text-slate-950 hover:bg-amber-400'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                {fireworksActive ? 'Dừng bắn pháo hoa' : 'Bắn pháo hoa ngay'}
               </button>
             )}
 

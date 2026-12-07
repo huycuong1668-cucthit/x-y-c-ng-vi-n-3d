@@ -6,11 +6,26 @@ import { BottomDock } from './components/BottomDock';
 import { RightPanel } from './components/RightPanel';
 import { ManagementModal } from './components/ManagementModal';
 import { MobileControls } from './components/MobileControls';
+import { NpcActionPad } from './components/NpcActionPad';
 import { OfflineIndicator } from './components/PWAInstallButton';
+import { PlayerModeHud } from './components/PlayerModeHud';
+import { TikTokLiveModal } from './components/TikTokLiveModal';
+import { ViewerPortal } from './components/ViewerPortal';
 import { CloudSyncProvider } from './hooks/useCloudSync';
 import { useDeviceProfile } from './hooks/useDeviceProfile';
+import { TikTokLiveProvider } from './hooks/useTikTokLive';
+import { useParkStore } from './store/useParkStore';
 
 type ModalTab = 'economy' | 'staff' | 'zones' | 'quests' | 'saves' | null;
+
+function isViewerModeUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  const mode = params.get('mode');
+  if (params.get('viewer') === '1' || mode === 'viewer') return true;
+  const p = window.location.pathname.toLowerCase();
+  return p === '/viewer' || p === '/live';
+}
 
 class AppErrorBoundary extends Component<
   { children: React.ReactNode },
@@ -48,9 +63,14 @@ class AppErrorBoundary extends Component<
 function ParkAppContent() {
   const mountRef = useRef<HTMLDivElement>(null);
   const [modalTab, setModalTab] = useState<ModalTab>(null);
+  const [tiktokOpen, setTiktokOpen] = useState(false);
   const [contextLost, setContextLost] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [landscapeHintDismissed, setLandscapeHintDismissed] = useState(false);
+
+  const activePlayerNpcId = useParkStore((s) => s.activePlayerNpcId);
+  const enterPlayerMode = useParkStore((s) => s.enterPlayerMode);
+  const inPlayerMode = activePlayerNpcId !== null;
 
   const { isPhone, orientation, isFullscreen, toggleFullscreen } = useDeviceProfile();
 
@@ -58,11 +78,26 @@ function ParkAppContent() {
     const container = mountRef.current;
     if (!container) return;
 
-    const engine = new ParkSceneEngine(container, () => {
-      setContextLost(true);
-    });
+    const engine = new ParkSceneEngine(
+      container,
+      () => setContextLost(true),
+      () => setContextLost(false),
+    );
+
+    const handleBackup = () => {
+      useParkStore.getState().saveAutoBackup();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        handleBackup();
+      }
+    };
+    window.addEventListener('beforeunload', handleBackup);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
+      window.removeEventListener('beforeunload', handleBackup);
+      document.removeEventListener('visibilitychange', handleVisibility);
       engine.dispose();
     };
   }, []);
@@ -132,24 +167,56 @@ function ParkAppContent() {
       )}
 
       {/* Semantic HUD Overlays */}
-      <TopHud onOpenModal={(t) => setModalTab(t)} />
-      <RightPanel />
-      <MobileControls drawerOpen={drawerOpen} />
-      <BottomDock onOpenModal={(t) => setModalTab(t)} onDrawerOpenChange={setDrawerOpen} />
-      <ManagementModal
-        tab={modalTab}
-        onClose={() => setModalTab(null)}
-        onChangeTab={(t) => setModalTab(t)}
+      {inPlayerMode ? (
+        <PlayerModeHud />
+      ) : (
+        <>
+          <TopHud
+            onOpenModal={(t) => setModalTab(t)}
+            onOpenTikTok={() => setTiktokOpen(true)}
+            onEnterViewer={() => {
+              enterPlayerMode();
+            }}
+          />
+          <RightPanel />
+          <MobileControls drawerOpen={drawerOpen} />
+          <BottomDock onOpenModal={(t) => setModalTab(t)} onDrawerOpenChange={setDrawerOpen} />
+          <ManagementModal
+            tab={modalTab}
+            onClose={() => setModalTab(null)}
+            onChangeTab={(t) => setModalTab(t)}
+          />
+        </>
+      )}
+      <NpcActionPad drawerOpen={drawerOpen} />
+      <TikTokLiveModal
+        open={tiktokOpen}
+        onClose={() => setTiktokOpen(false)}
+        onSwitchToViewer={() => {
+          enterPlayerMode();
+        }}
       />
     </main>
   );
 }
 
 export default function App() {
+  const viewerMode = isViewerModeUrl();
+
+  if (viewerMode) {
+    return (
+      <AppErrorBoundary>
+        <ViewerPortal />
+      </AppErrorBoundary>
+    );
+  }
+
   return (
     <AppErrorBoundary>
       <CloudSyncProvider>
-        <ParkAppContent />
+        <TikTokLiveProvider>
+          <ParkAppContent />
+        </TikTokLiveProvider>
       </CloudSyncProvider>
     </AppErrorBoundary>
   );

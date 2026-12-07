@@ -178,21 +178,21 @@ export function createProceduralHdrEnv(renderer: THREE.WebGLRenderer, lowPower =
  * Creates a physical PBR water material enhanced with animated Gerstner wave ripples,
  * Fresnel reflection sheen, and subtle foam rim highlights.
  */
-export function createRealisticWaterMaterial(tint = '#0284c7'): THREE.MeshPhysicalMaterial {
+export function createRealisticWaterMaterial(tint = '#0369a1'): THREE.MeshPhysicalMaterial {
   const tex = getProceduralTextures();
   const mat = new THREE.MeshPhysicalMaterial({
     color: tint,
-    roughness: 0.1,
-    metalness: 0.04,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.08,
+    roughness: 0.06,
+    metalness: 0.05,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
     ior: 1.333,
-    reflectivity: 0.9,
-    envMapIntensity: 1.55,
+    reflectivity: 0.96,
+    envMapIntensity: 1.85,
     normalMap: tex.waterNormalMap,
-    normalScale: new THREE.Vector2(0.52, 0.52),
+    normalScale: new THREE.Vector2(0.75, 0.75),
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.84,
   });
 
   mat.onBeforeCompile = (shader) => {
@@ -202,15 +202,20 @@ export function createRealisticWaterMaterial(tint = '#0284c7'): THREE.MeshPhysic
         '#include <common>',
         `#include <common>
         uniform float uWaterTime;
-        varying vec3 vWaterWorldPos;`,
+        varying vec3 vWaterWorldPos;
+        varying vec3 vWaterLocalPos;`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+        vWaterLocalPos = position;
         vec4 wpTmp = modelMatrix * vec4(transformed, 1.0);
-        float w1 = sin(wpTmp.x * 1.45 + uWaterTime * 2.1) * cos(wpTmp.z * 1.25 - uWaterTime * 1.6);
-        float w2 = sin((wpTmp.x + wpTmp.z) * 2.6 - uWaterTime * 2.9);
-        transformed.y += (w1 * 0.022 + w2 * 0.011);
+        float distC = length(position.xz);
+        float w1 = sin(wpTmp.x * 1.55 + uWaterTime * 2.15) * cos(wpTmp.z * 1.35 - uWaterTime * 1.65);
+        float w2 = sin((wpTmp.x * 0.8 + wpTmp.z * 1.1) * 2.75 - uWaterTime * 2.85);
+        float w3 = cos((wpTmp.x * 1.3 - wpTmp.z * 0.9) * 3.8 + uWaterTime * 3.4);
+        float radial = sin(distC * 5.2 - uWaterTime * 4.4) * exp(-distC * 0.26);
+        transformed.y += (w1 * 0.022 + w2 * 0.012 + w3 * 0.007 + radial * 0.026);
         vWaterWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
       );
 
@@ -219,16 +224,26 @@ export function createRealisticWaterMaterial(tint = '#0284c7'): THREE.MeshPhysic
         '#include <common>',
         `#include <common>
         uniform float uWaterTime;
-        varying vec3 vWaterWorldPos;`,
+        varying vec3 vWaterWorldPos;
+        varying vec3 vWaterLocalPos;`,
       )
       .replace(
         '#include <dithering_fragment>',
-        `float rippleHighlight = pow(max(0.0, sin(vWaterWorldPos.x * 2.8 + uWaterTime * 2.6) * cos(vWaterWorldPos.z * 2.5 - uWaterTime * 2.1)), 6.0);
-        gl_FragColor.rgb += vec3(0.22, 0.34, 0.42) * rippleHighlight;
+        `float rDist = length(vWaterLocalPos.xz);
+        float rWave = sin(rDist * 6.5 - uWaterTime * 4.6) * exp(-rDist * 0.28);
+        float c1 = sin(vWaterWorldPos.x * 3.4 + uWaterTime * 2.4 + sin(vWaterWorldPos.z * 2.6 - uWaterTime * 1.8));
+        float c2 = cos(vWaterWorldPos.z * 3.8 - uWaterTime * 2.1 + cos(vWaterWorldPos.x * 2.9 + uWaterTime * 2.2));
+        float caustic = pow(max(0.0, (c1 * c2) * 0.5 + 0.5), 4.5);
+        float glint = pow(max(0.0, sin(vWaterWorldPos.x * 5.4 + uWaterTime * 3.2) * cos(vWaterWorldPos.z * 5.1 - uWaterTime * 2.7)), 8.0);
+        float crestRing = smoothstep(0.18, 0.65, rWave);
+        float depthFade = clamp(rDist * 0.14, 0.0, 0.35);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb * 0.88, vec3(0.04, 0.42, 0.62), depthFade * 0.45);
+        gl_FragColor.rgb += vec3(0.11, 0.24, 0.30) * caustic;
+        gl_FragColor.rgb += vec3(0.30, 0.44, 0.52) * (glint + crestRing * 0.24);
         #include <dithering_fragment>`,
       );
   };
-  mat.customProgramCacheKey = () => 'aaa-realistic-water-v1';
+  mat.customProgramCacheKey = () => 'aaa-realistic-water-v2';
   return mat;
 }
 

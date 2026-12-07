@@ -133,8 +133,9 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpe
       if (e.key === 'h' || e.key === 'H') {
         setCollapsed((c) => !c);
       } else if (e.code === 'Space') {
-        e.preventDefault();
         const st = useParkStore.getState();
+        if (st.activePlayerNpcId !== null) return;
+        e.preventDefault();
         st.setGameSpeed(st.gameSpeed === 0 ? 1 : 0);
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         const st = useParkStore.getState();
@@ -152,13 +153,18 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpe
 
   const items = BUILDING_CATALOG.filter((b) => b.category === activeCategory);
   const showBuildOptions = toolMode !== 'select';
-  const activePreviewId = isCompactLayout
-    ? mobileInfoDefId
-    : hoveredDefId ??
-      ((toolMode === 'build' || toolMode === 'path') && selectedCatalogId ? selectedCatalogId : null);
+  const activePreviewId = isCompactLayout ? mobileInfoDefId : hoveredDefId;
   const previewDef = activePreviewId ? BUILDING_MAP.get(activePreviewId) ?? null : null;
 
+  useEffect(() => {
+    if (collapsed) {
+      setHoveredDefId(null);
+      setMobileInfoDefId(null);
+    }
+  }, [collapsed]);
+
   const handleSelectItem = (itemId: string, isSelected: boolean, locked: boolean) => {
+    setHoveredDefId(null);
     if (locked) {
       if (isCompactLayout) {
         setMobileInfoDefId(itemId);
@@ -304,14 +310,18 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpe
       className="pointer-events-none fixed left-1/2 z-20 -translate-x-1/2 w-[min(1080px,96vw)] flex flex-col items-center gap-2"
       style={{ bottom: 'max(10px, env(safe-area-inset-bottom, 10px))' }}
     >
-      {/* Enlarged 3D Building Preview Card (Desktop hover/selection OR explicit mobile Info tap) */}
+      {/* Compact 3D Building Tooltip (shown ONLY while hovering a product card with mouse, or explicit mobile Info tap) */}
       {!collapsed && previewDef && (
-        <div className="pointer-events-auto flex w-full max-w-[660px] items-center gap-3 rounded-xl border border-white/15 bg-[#090e1a]/96 p-2.5 sm:p-3 shadow-2xl">
+        <div
+          className={`${
+            isCompactLayout ? 'pointer-events-auto' : 'pointer-events-none'
+          } flex w-full max-w-[460px] items-center gap-2.5 rounded-xl border border-white/15 bg-[#090e1a]/94 p-2 sm:p-2.5 shadow-2xl`}
+        >
           <BuildingThumb3D
             defId={previewDef.id}
             name={previewDef.name}
             fallbackColor={previewDef.defaultColor}
-            className="h-20 w-24 sm:h-24 sm:w-32 shrink-0"
+            className="h-16 w-20 sm:h-20 sm:w-24 shrink-0"
           />
           <div className="flex-1 min-w-0">
             <div className="flex items-start justify-between gap-2">
@@ -402,7 +412,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpe
           ) : toolMode === 'move' ? (
             <>
               <span className="text-sky-300 font-medium">
-                Đang di chuyển công trình · Nhấp vị trí mới trên bản đồ
+                Chế độ di chuyển · Ấn giữ chuột trái lên công trình để kéo tới vị trí mới (hoặc nhấp chọn rồi nhấp đặt)
               </span>
               <button
                 onClick={() => setGridSnap(!gridSnap)}
@@ -684,6 +694,9 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpe
                 e.currentTarget.scrollLeft += e.deltaY;
               }
             }}
+            onPointerLeave={() => {
+              if (!isCompactLayout) setHoveredDefId(null);
+            }}
             className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-1"
           >
             {items.map((item) => {
@@ -695,8 +708,16 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpe
                 <div
                   key={item.id}
                   onClick={() => handleSelectItem(item.id, isSelected, locked)}
-                  onMouseEnter={() => !isCompactLayout && setHoveredDefId(item.id)}
-                  onMouseLeave={() => !isCompactLayout && setHoveredDefId((cur) => (cur === item.id ? null : cur))}
+                  onPointerEnter={(e) => {
+                    if (!isCompactLayout && e.pointerType === 'mouse') {
+                      setHoveredDefId(item.id);
+                    }
+                  }}
+                  onPointerLeave={() => {
+                    if (!isCompactLayout) {
+                      setHoveredDefId((cur) => (cur === item.id ? null : cur));
+                    }
+                  }}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {

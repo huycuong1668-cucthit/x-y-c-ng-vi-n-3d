@@ -1,3 +1,6 @@
+import type { BodyBuildType, OutfitStyle, WearableAccessoryId } from '../data/cosmetics';
+export type { BodyBuildType, OutfitStyle, WearableAccessoryId } from '../data/cosmetics';
+
 export type BuildingCategory =
   | 'rides'
   | 'entertainment'
@@ -21,6 +24,20 @@ export type ToolMode =
   | 'demolish'
   | 'paint';
 
+export interface FollowCharacterTarget {
+  kind: 'npc' | 'staff';
+  id: number | string;
+  mode: 'pov' | 'follow';
+}
+
+export interface AudioSettings {
+  master: number; // 0..1
+  ambience: number; // 0..1 (crowd chatter, park atmosphere)
+  rides: number; // 0..1 (ride motors, water fountains, circus/stage)
+  sirens: number; // 0..1 (fire truck sirens, fire hose, police events)
+  ui: number; // 0..1 (button clicks, build, cash)
+}
+
 export type StaffRole =
   | 'ticket_seller'
   | 'janitor'
@@ -28,6 +45,9 @@ export type StaffRole =
   | 'security'
   | 'police'
   | 'clown'
+  | 'circus_clown'
+  | 'vendor'
+  | 'promoter'
   | 'lifeguard'
   | 'restaurant_staff'
   | 'manager';
@@ -129,6 +149,13 @@ export interface StaffMember {
   workTimer?: number;
   skinColor?: number;
   hairColor?: number;
+  promoMode?: 'flyer' | 'trick' | 'cheer';
+  vendorStayTimer?: number;
+  vendorSalesWindow?: number;
+  assignedBuildingUid?: string | null;
+  speechText?: string;
+  speechExpiresAt?: number;
+  lastSpeechAt?: number;
   waypoints?: [number, number][];
 }
 
@@ -201,7 +228,64 @@ export interface FirefighterUnit {
   waypoints?: [number, number][];
 }
 
+export interface ParkTramUnit {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  targetX: number;
+  targetZ: number;
+  heading: number;
+  wheelSpin: number;
+  state: 'cruising' | 'boarding';
+  stopTimer: number;
+  routeIdx: number;
+  passengerIds: number[];
+  waypoints?: [number, number][];
+}
+
+export type ParadeTransportMode = 'march' | 'cavalry' | 'moto';
+
+export type ParadeMemberRole =
+  | 'commander_flag'
+  | 'police_escort'
+  | 'drum_major'
+  | 'flag_bearer'
+  | 'drummer'
+  | 'trumpeter'
+  | 'float_cart';
+
+export interface ParadeMarcherUnit {
+  id: string;
+  role: ParadeMemberRole;
+  x: number;
+  z: number;
+  heading: number;
+  walkPhase: number;
+  color: number;
+  accentColor: number;
+}
+
+export interface ParkParadeState {
+  active: boolean;
+  transportMode: ParadeTransportMode;
+  x: number;
+  z: number;
+  targetX: number;
+  targetZ: number;
+  heading: number;
+  walkPhase: number;
+  routeIdx: number;
+  lifeTimer: number;
+  waypoints?: [number, number][];
+  members: ParadeMarcherUnit[];
+}
+
 export type AgeGroup = 'child' | 'teen' | 'adult' | 'senior';
+
+export type GenderType = 'male' | 'female';
+
+export type PetChoice = 'none' | 'corgi' | 'retriever' | 'poodle';
 
 export type SocialGroup = 'solo' | 'family' | 'friends';
 
@@ -216,20 +300,148 @@ export type CharacterAnimAction =
   | 'take_photo'
   | 'queue'
   | 'ride'
+  | 'swim'
   | 'celebrate'
-  | 'disappointed';
+  | 'disappointed'
+  | 'jump'
+  | 'pickup';
+
+export type HeldItemType =
+  | 'none'
+  | 'ice_cream'
+  | 'drink'
+  | 'camera'
+  | 'gift_box'
+  | 'coffee'
+  | 'food_tray'
+  | 'popcorn'
+  | 'laser_gun';
+
+export type NpcActionKind = 'sit' | 'run' | 'jump' | 'hold_item' | 'pickup';
 
 export type PetSpecies = 'corgi' | 'retriever' | 'poodle';
+
+export interface LiveRoomConfig {
+  coinsPerMinute: number;
+  diamondsToGameCoins: number;
+  diamondsToParkCash: number;
+  welcomeCoins: number;
+  maxLiveViewers: number;
+}
+
+export interface CustomGlbAvatar {
+  id: string;
+  name: string;
+  gender: GenderType;
+  url: string;
+  sizeBytes: number;
+  createdAt: number;
+  price?: number;
+  requirementNote?: string;
+}
+
+export interface LiveViewerProfile {
+  viewerKey: string;
+  displayName: string;
+  gender: GenderType;
+  ageGroup: AgeGroup;
+  petSpecies: PetChoice;
+  shirtColor: number;
+  pantsColor: number;
+  hairColor: number;
+  hasHat: boolean;
+  hatColor: number;
+  skinColor?: number;
+  bodyBuild?: BodyBuildType;
+  outfitStyle?: OutfitStyle;
+  wearableAccessories?: WearableAccessoryId[];
+  ownedOutfits?: OutfitStyle[];
+  ownedAccessories?: WearableAccessoryId[];
+  customAvatarId?: string | null;
+  customAvatarUrl?: string | null;
+  ownedCustomAvatarIds?: string[];
+  heldItem?: HeldItemType;
+  coins: number;
+  watchSeconds: number;
+  watchEarnings: number;
+  giftCoinsReceived: number;
+  giftsDiamonds: number;
+  source: 'tiktok' | 'web';
+  joinedAt: number;
+}
+
+export interface LiveAttractionInfo {
+  uid: string;
+  defId: string;
+  name: string;
+  category: string;
+  ticketPrice: number;
+  isOpen: boolean;
+  queueCount: number;
+  capacity: number;
+}
+
+export interface LiveGiftCatalogItem {
+  id: string;
+  name: string;
+  diamonds: number;
+  icon: string;
+}
+
+export interface LiveFeedEvent {
+  id: string;
+  type: 'join' | 'chat' | 'gift' | 'ticket' | 'customize' | 'system';
+  viewerKey: string;
+  displayName: string;
+  message: string;
+  diamonds?: number;
+  coinsDelta?: number;
+  timestamp: number;
+}
+
+export interface TikTokLiveStatus {
+  roomId: string;
+  connected: boolean;
+  connecting: boolean;
+  uniqueId: string;
+  tiktokRoomId?: string;
+  viewerCount: number;
+  activeGameViewers: number;
+  error?: string;
+}
 
 export interface NpcVisitor {
   id: number;
   ageGroup: AgeGroup;
+  gender?: GenderType;
+  displayName?: string;
+  tiktokUserId?: string;
+  isLiveViewer?: boolean;
+  joinTimestamp?: number;
+  watchSeconds?: number;
+  watchEarnings?: number;
+  giftCoinsReceived?: number;
+  totalGiftsValue?: number;
+  lastChatText?: string;
+  lastChatExpiresAt?: number;
+  petSpecies?: PetChoice;
+  customAvatarId?: string | null;
+  customAvatarUrl?: string | null;
+  ownedCustomAvatarIds?: string[];
+  manualMoveDir?: { dx: number; dz: number; run?: boolean; expiresAt: number } | null;
   guestProfile?: GuestProfile;
   socialGroup?: SocialGroup;
   characterVariant?: number;
   animAction?: CharacterAnimAction;
   animTimer?: number;
+  heldItem?: HeldItemType;
+  runUntil?: number;
   accessoryType?: 'none' | 'backpack' | 'sunglasses' | 'camera' | 'sunhat';
+  bodyBuild?: BodyBuildType;
+  outfitStyle?: OutfitStyle;
+  wearableAccessories?: WearableAccessoryId[];
+  ownedOutfits?: OutfitStyle[];
+  ownedAccessories?: WearableAccessoryId[];
   patience?: number; // 0-100
   thrillPreference?: number; // 0-100
   decisionCooldown?: number; // seconds before switching queue again
@@ -263,6 +475,8 @@ export interface NpcVisitor {
   walkPhase: number;
   hasUmbrella: boolean;
   lodgingCheckedIn?: boolean;
+  ridingTramId?: string | null;
+  tramSeatIndex?: number;
   waypoints?: [number, number][];
 }
 
@@ -373,4 +587,5 @@ export interface ParkSnapshot {
   economyHistory: DailyEconomyRecord[];
   quests: QuestItem[];
   achievements: AchievementItem[];
+  cosmeticPrices?: Record<string, number>;
 }

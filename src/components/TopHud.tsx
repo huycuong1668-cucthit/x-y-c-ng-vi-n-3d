@@ -30,15 +30,23 @@ import {
   BarChart3,
   MapPin,
   Trophy,
+  SlidersHorizontal,
+  UserCheck,
+  Flag,
+  Sparkles,
+  Radio,
 } from 'lucide-react';
 import { useParkStore } from '../store/useParkStore';
 import { CameraMode, GraphicsQuality, HeatmapMode, WeatherType } from '../types/game';
 import { useDeviceProfile } from '../hooks/useDeviceProfile';
+import { useTikTokLive } from '../hooks/useTikTokLive';
 import { inputBridge } from '../engine/inputBridge';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopHudProps {
   onOpenModal: (tab: 'economy' | 'staff' | 'zones' | 'quests' | 'saves') => void;
+  onOpenTikTok: () => void;
+  onEnterViewer: () => void;
 }
 
 function formatHour(hourFloat: number): string {
@@ -54,9 +62,11 @@ function getPhaseLabel(hour: number): string {
   return 'Ban đêm';
 }
 
-export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
+export const TopHud: React.FC<TopHudProps> = ({ onOpenModal, onOpenTikTok, onEnterViewer }) => {
   const { isCompactLayout, isPhone, isFullscreen, toggleFullscreen } = useDeviceProfile();
+  const { status: tiktokStatus } = useTikTokLive();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [audioMixerOpen, setAudioMixerOpen] = useState(false);
   const [liveFps, setLiveFps] = useState(inputBridge.liveFps);
 
   useEffect(() => {
@@ -71,6 +81,9 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
   const reputation = useParkStore((s) => s.reputation);
   const satisfaction = useParkStore((s) => s.satisfaction);
   const visitorCount = useParkStore((s) => s.npcs.length);
+  const liveViewerCount = useParkStore((s) =>
+    s.npcs.reduce((acc, n) => acc + (n.isLiveViewer ? 1 : 0), 0),
+  );
   const childCount = useParkStore((s) =>
     s.npcs.reduce((acc, n) => acc + (n.ageGroup === 'child' ? 1 : 0), 0),
   );
@@ -90,6 +103,10 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
   const autoQuality = useParkStore((s) => s.autoQuality);
   const heatmapMode = useParkStore((s) => s.heatmapMode);
   const soundMuted = useParkStore((s) => s.soundMuted);
+  const audioSettings = useParkStore((s) => s.audioSettings);
+  const followTarget = useParkStore((s) => s.followTarget);
+  const parade = useParkStore((s) => s.parade);
+  const fireworksActive = useParkStore((s) => s.fireworksActive);
   const claimableQuests = useParkStore((s) => s.quests.filter((q) => q.completed && !q.claimed).length);
 
   const setGameSpeed = useParkStore((s) => s.setGameSpeed);
@@ -100,6 +117,11 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
   const setAutoQuality = useParkStore((s) => s.setAutoQuality);
   const setHeatmapMode = useParkStore((s) => s.setHeatmapMode);
   const toggleMute = useParkStore((s) => s.toggleMute);
+  const setAudioSettings = useParkStore((s) => s.setAudioSettings);
+  const setFollowTarget = useParkStore((s) => s.setFollowTarget);
+  const cycleFollowCharacter = useParkStore((s) => s.cycleFollowCharacter);
+  const launchParade = useParkStore((s) => s.launchParade);
+  const toggleFireworks = useParkStore((s) => s.toggleFireworks);
 
   const weatherOptions: { id: WeatherType; label: string; icon: React.ReactNode }[] = [
     { id: 'sunny', label: 'Nắng', icon: <Sun className="w-3.5 h-3.5" /> },
@@ -368,10 +390,66 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
                       setMobileMenuOpen(false);
                       onOpenModal('saves');
                     }}
-                    className="col-span-2 flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-sky-400/30 bg-sky-500/15 px-3 text-xs font-bold text-sky-200"
+                    className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-sky-400/30 bg-sky-500/15 px-3 text-xs font-bold text-sky-200"
                   >
                     <Save className="w-4 h-4 text-sky-400" />
-                    Lưu, Tải & Đồng bộ Cloud
+                    Lưu & Cloud
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      launchParade();
+                    }}
+                    className={`flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 text-xs font-bold whitespace-nowrap ${
+                      parade?.active
+                        ? 'border-rose-400/50 bg-rose-500/20 text-rose-200'
+                        : 'border-amber-400/35 bg-amber-500/15 text-amber-200'
+                    }`}
+                  >
+                    <Flag className="w-4 h-4 text-amber-400 shrink-0" />
+                    {parade?.active ? 'Xem Diễu binh' : 'Diễu binh'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      toggleFireworks();
+                    }}
+                    className={`col-span-2 flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3 text-xs font-bold whitespace-nowrap ${
+                      fireworksActive
+                        ? 'border-fuchsia-400/60 bg-fuchsia-500/25 text-fuchsia-200'
+                        : 'border-purple-400/35 bg-purple-500/15 text-purple-200'
+                    }`}
+                  >
+                    <Sparkles className="w-4 h-4 text-fuchsia-300 shrink-0" />
+                    {fireworksActive ? 'Dừng bắn Pháo hoa' : 'Bắn Pháo hoa lễ hội'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenTikTok();
+                    }}
+                    className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold whitespace-nowrap ${
+                      tiktokStatus.connected
+                        ? 'border-rose-400/60 bg-rose-500/25 text-rose-100'
+                        : 'border-rose-400/35 bg-rose-500/15 text-rose-200'
+                    }`}
+                  >
+                    <Radio className="w-4 h-4 text-rose-300 shrink-0" />
+                    TikTok Live {liveViewerCount > 0 ? `(${liveViewerCount})` : ''}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onEnterViewer();
+                    }}
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/20 px-3 text-xs font-bold text-cyan-200 whitespace-nowrap"
+                  >
+                    <Play className="w-4 h-4 text-cyan-300 shrink-0" />
+                    Vào Chơi 3D
                   </button>
                 </div>
               </div>
@@ -386,7 +464,7 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
                       key={c.id}
                       onClick={() => setCameraMode(c.id)}
                       className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                        cameraMode === c.id
+                        cameraMode === c.id && !followTarget
                           ? 'bg-indigo-500 text-white'
                           : 'bg-white/5 text-slate-300 hover:bg-white/10'
                       }`}
@@ -395,6 +473,22 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
                       {c.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      if (followTarget) setFollowTarget(null);
+                      else cycleFollowCharacter();
+                    }}
+                    className={`col-span-2 flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                      followTarget
+                        ? 'bg-cyan-500 text-slate-950'
+                        : 'bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 hover:bg-cyan-500/25'
+                    }`}
+                  >
+                    <UserCheck className="w-4 h-4" />
+                    {followTarget ? 'Thoát góc nhìn nhân vật' : 'Xem góc nhìn từ nhân vật'}
+                  </button>
                 </div>
               </div>
 
@@ -479,8 +573,44 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
                 </button>
               </div>
 
-              {/* Audio, Fullscreen & PWA Install */}
-              <div className="mt-4 space-y-2">
+              {/* Audio, Mixer, Fullscreen & PWA Install */}
+              <div className="mt-4 space-y-2.5">
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3 space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between font-semibold text-white">
+                    <span>Âm thanh công viên</span>
+                    <span className="font-mono-num text-emerald-400">
+                      {soundMuted ? 'Đã tắt' : `${Math.round(audioSettings.master * 100)}%`}
+                    </span>
+                  </div>
+                  {(
+                    [
+                      { key: 'master', label: 'Tổng âm lượng' },
+                      { key: 'ambience', label: 'Trò chuyện & Công viên' },
+                      { key: 'rides', label: 'Động cơ, Xiếc & Nước' },
+                      { key: 'sirens', label: 'Còi cứu hỏa & Sự kiện' },
+                      { key: 'ui', label: 'Hiệu ứng UI' },
+                    ] as const
+                  ).map((row) => (
+                    <div key={row.key} className="space-y-0.5">
+                      <div className="flex justify-between text-slate-300">
+                        <span>{row.label}</span>
+                        <span className="font-mono-num text-slate-400">
+                          {Math.round(audioSettings[row.key] * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={Math.round(audioSettings[row.key] * 100)}
+                        onChange={(e) =>
+                          setAudioSettings({ [row.key]: parseInt(e.target.value, 10) / 100 })
+                        }
+                        className="w-full accent-cyan-400"
+                      />
+                    </div>
+                  ))}
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -667,7 +797,7 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
           </button>
         </div>
 
-        {/* Camera Mode */}
+        {/* Camera Mode + Character POV */}
         <div className="flex items-center gap-0.5 rounded-lg bg-white/5 p-0.5">
           {cameraOptions.map((c) => (
             <button
@@ -675,7 +805,7 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
               onClick={() => setCameraMode(c.id)}
               title={`Góc nhìn: ${c.label}`}
               className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                cameraMode === c.id
+                cameraMode === c.id && !followTarget
                   ? 'bg-indigo-500 text-white'
                   : 'text-slate-300 hover:text-white hover:bg-white/5'
               }`}
@@ -684,6 +814,18 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
               <span className="hidden md:inline">{c.label}</span>
             </button>
           ))}
+          <button
+            onClick={() => (followTarget ? setFollowTarget(null) : cycleFollowCharacter())}
+            title="Xem từ góc nhìn của một nhân vật trong công viên"
+            className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+              followTarget
+                ? 'bg-cyan-500 text-slate-950 font-semibold'
+                : 'text-cyan-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <UserCheck className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Góc nhìn NV</span>
+          </button>
         </div>
 
         {/* Heatmap Overlay Mode */}
@@ -753,6 +895,55 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
           </button>
           <PWAInstallButton compact className="min-h-0 py-1 px-2" />
           <button
+            onClick={() => launchParade()}
+            title={parade?.active ? 'Đoàn diễu binh đang diễn ra' : 'Khởi hành đoàn diễu binh cảnh sát (1+6)'}
+            className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              parade?.active
+                ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40 hover:bg-rose-500/35'
+                : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+            }`}
+          >
+            <Flag className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden lg:inline">Diễu binh</span>
+          </button>
+          <button
+            onClick={() => toggleFireworks()}
+            title={fireworksActive ? 'Dừng màn trình diễn pháo hoa' : 'Bắt đầu bắn pháo hoa lễ hội'}
+            className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+              fireworksActive
+                ? 'bg-fuchsia-500/30 text-fuchsia-200 border border-fuchsia-400/50 hover:bg-fuchsia-500/40'
+                : 'bg-purple-500/15 text-purple-300 hover:bg-purple-500/25'
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden lg:inline">{fireworksActive ? 'Dừng pháo hoa' : 'Pháo hoa'}</span>
+          </button>
+          <button
+            onClick={onOpenTikTok}
+            title="Kết nối TikTok Live, mã QR & quản lý nhân vật 3D"
+            className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              tiktokStatus.connected
+                ? 'bg-rose-500 text-white border border-rose-300/60 hover:bg-rose-400'
+                : 'bg-rose-500/15 text-rose-300 border border-rose-400/30 hover:bg-rose-500/25'
+            }`}
+          >
+            <Radio className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden lg:inline">TikTok Live</span>
+            {liveViewerCount > 0 && (
+              <span className="rounded bg-black/30 px-1 text-[10px] font-mono-num font-bold">
+                {liveViewerCount}
+              </span>
+            )}
+          </button>
+          <button
+            onClick={onEnterViewer}
+            title="Vào trực tiếp công viên 3D với tư cách Người chơi"
+            className="flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/20 px-2 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/30 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Play className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Vào Chơi</span>
+          </button>
+          <button
             onClick={() => onOpenModal('saves')}
             title="Lưu, Tải & Đồng bộ Cloud"
             className="flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors whitespace-nowrap"
@@ -767,13 +958,79 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal }) => {
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
-          <button
-            onClick={toggleMute}
-            title={soundMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-            className="rounded-lg bg-white/5 p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
-          >
-            {soundMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
-          </button>
+          <div className="relative flex items-center gap-1">
+            <button
+              onClick={toggleMute}
+              title={soundMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+              className="rounded-lg bg-white/5 p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition-colors"
+            >
+              {soundMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            <button
+              onClick={() => setAudioMixerOpen((v) => !v)}
+              title="Tùy chỉnh âm thanh công viên"
+              className={`rounded-lg p-1.5 transition-colors ${
+                audioMixerOpen
+                  ? 'bg-cyan-500 text-slate-950'
+                  : 'bg-white/5 text-slate-300 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+            </button>
+
+            {audioMixerOpen && (
+              <div className="absolute right-0 top-10 z-50 w-64 rounded-xl border border-white/15 bg-[#090e1a]/98 p-3.5 text-xs shadow-2xl space-y-2.5">
+                <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                  <span className="font-display font-bold text-white">Tùy biến âm thanh 3D</span>
+                  <button
+                    onClick={() => setAudioMixerOpen(false)}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {(
+                  [
+                    { key: 'master', label: 'Tổng âm lượng' },
+                    { key: 'ambience', label: 'Trò chuyện & Công viên' },
+                    { key: 'rides', label: 'Động cơ, Xiếc & Hồ nước' },
+                    { key: 'sirens', label: 'Còi cứu hỏa & Vòi rồng' },
+                    { key: 'ui', label: 'Hiệu ứng nút bấm' },
+                  ] as const
+                ).map((row) => (
+                  <div key={row.key} className="space-y-1">
+                    <div className="flex justify-between text-[11px] text-slate-300">
+                      <span>{row.label}</span>
+                      <span className="font-mono-num text-cyan-300">
+                        {Math.round(audioSettings[row.key] * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round(audioSettings[row.key] * 100)}
+                      onChange={(e) =>
+                        setAudioSettings({ [row.key]: parseInt(e.target.value, 10) / 100 })
+                      }
+                      className="w-full accent-cyan-400"
+                    />
+                  </div>
+                ))}
+                <button
+                  onClick={toggleMute}
+                  className={`flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-semibold ${
+                    soundMuted
+                      ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                      : 'bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
+                  }`}
+                >
+                  {soundMuted ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                  {soundMuted ? 'Bật lại âm thanh' : 'Tắt toàn bộ âm thanh'}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </header>

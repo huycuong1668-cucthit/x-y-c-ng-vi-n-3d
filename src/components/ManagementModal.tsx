@@ -21,6 +21,9 @@ import {
   LogOut,
   Download,
   Upload,
+  Bus,
+  Flag,
+  Sparkles,
 } from 'lucide-react';
 import { BUILDING_MAP, STAFF_ROLE_INFO } from '../data/catalog';
 import { useStaffThumbnail } from '../engine/thumbnails';
@@ -80,6 +83,9 @@ export const ManagementModal: React.FC<ManagementModalProps> = ({ tab, onClose, 
   const quests = useParkStore((s) => s.quests);
   const achievements = useParkStore((s) => s.achievements);
   const buildings = useParkStore((s) => s.buildings);
+  const trams = useParkStore((s) => s.trams);
+  const parade = useParkStore((s) => s.parade);
+  const fireworksActive = useParkStore((s) => s.fireworksActive);
   const powerDemand = useParkStore((s) => s.powerDemand);
   const waterDemand = useParkStore((s) => s.waterDemand);
 
@@ -103,6 +109,9 @@ export const ManagementModal: React.FC<ManagementModalProps> = ({ tab, onClose, 
   const listSaves = useParkStore((s) => s.listSaves);
   const deleteSave = useParkStore((s) => s.deleteSave);
   const resetPark = useParkStore((s) => s.resetPark);
+  const addSightseeingTram = useParkStore((s) => s.addSightseeingTram);
+  const launchParade = useParkStore((s) => s.launchParade);
+  const toggleFireworks = useParkStore((s) => s.toggleFireworks);
 
   if (!tab) return null;
 
@@ -342,6 +351,97 @@ export const ManagementModal: React.FC<ManagementModalProps> = ({ tab, onClose, 
 
           {tab === 'staff' && (
             <div className="space-y-5">
+              {/* Park Sightseeing Trams, Police Parade (1+6) & Fireworks Controls */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-400/25 bg-cyan-500/[0.06] p-3.5 text-xs">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 font-display font-bold text-white">
+                      <Bus className="w-4 h-4 text-cyan-400 shrink-0" />
+                      Xe điện tham quan ({trams.length}/3)
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      Đón tối đa 6 khách/xe dạo quanh công viên ($6/lượt).
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={addSightseeingTram}
+                    disabled={trams.length >= 3}
+                    className="shrink-0 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-40 whitespace-nowrap"
+                  >
+                    {trams.length >= 3 ? 'Tối đa' : 'Thêm Xe ($800)'}
+                  </button>
+                </div>
+
+                <div className="flex flex-col justify-between gap-2.5 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-3.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-display font-bold text-white">
+                      <Flag className="w-4 h-4 text-amber-400 shrink-0" />
+                      Diễu binh Cảnh sát (1+6)
+                    </div>
+                    <span className="text-[10px] text-amber-300 font-semibold whitespace-nowrap">
+                      {parade?.active
+                        ? parade.transportMode === 'cavalry'
+                          ? 'Kỵ binh'
+                          : parade.transportMode === 'moto'
+                            ? 'Mô-tô'
+                            : 'Đi bộ'
+                        : 'Sẵn sàng'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'march', label: 'Đi bộ' },
+                        { id: 'cavalry', label: 'Cưỡi ngựa' },
+                        { id: 'moto', label: 'Xe mô-tô' },
+                      ] as const
+                    ).map((mOpt) => (
+                      <button
+                        key={mOpt.id}
+                        type="button"
+                        onClick={() => {
+                          launchParade(mOpt.id);
+                          onClose();
+                        }}
+                        className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                          parade?.active && parade.transportMode === mOpt.id
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-amber-500/20 text-amber-200 hover:bg-amber-500/35'
+                        }`}
+                      >
+                        {mOpt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-fuchsia-400/25 bg-fuchsia-500/[0.06] p-3.5 text-xs">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 font-display font-bold text-white">
+                      <Sparkles className="w-4 h-4 text-fuchsia-400 shrink-0" />
+                      Bắn Pháo hoa lễ hội
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      {fireworksActive
+                        ? 'Đang trình diễn pháo hoa nghệ thuật trên bầu trời!'
+                        : 'Chỉ bắn khi có sự kiện đêm hoặc khi bạn bấm nút bắt đầu.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleFireworks()}
+                    className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap ${
+                      fireworksActive
+                        ? 'bg-rose-500 text-white hover:bg-rose-400'
+                        : 'bg-fuchsia-500 text-slate-950 hover:bg-fuchsia-400'
+                    }`}
+                  >
+                    {fireworksActive ? 'Dừng bắn' : 'Bắn ngay'}
+                  </button>
+                </div>
+              </div>
+
               {/* Hire Grid with 3D Uniform Portraits */}
               <div>
                 <div className="flex items-center justify-between mb-3">

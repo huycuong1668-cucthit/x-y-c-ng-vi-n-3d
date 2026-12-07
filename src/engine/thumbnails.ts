@@ -234,6 +234,80 @@ function buildStaffPortraitGroup(role: StaffRole): { group: THREE.Group; dispose
       group.add(string, balloon);
     });
     group.add(ruff, redNose, puffL, puffR, hat, pom, tire);
+  } else if (role === 'vendor') {
+    // Straw boater hat, striped apron, mini ice-cream cone & floating balloons beside cart wheel
+    const strawMat = new THREE.MeshStandardMaterial({ color: '#fde68a', roughness: 0.78 });
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.28, 0.03, 14), strawMat);
+    brim.position.y = 1.50;
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.17, 0.10, 14), strawMat);
+    crown.position.y = 1.56;
+    const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.172, 0.035, 14), new THREE.MeshStandardMaterial({ color: '#ec4899', roughness: 0.5 }));
+    ribbon.position.y = 1.53;
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.34, 0.05), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 }));
+    apron.position.set(0, 0.88, 0.14);
+    // Waffle ice cream cone in right hand
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.18, 10), new THREE.MeshStandardMaterial({ color: '#d97706', roughness: 0.75 }));
+    cone.rotation.x = Math.PI;
+    cone.position.set(0.30, 0.84, 0.25);
+    const scoop = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 10), new THREE.MeshStandardMaterial({ color: '#f472b6', roughness: 0.35 }));
+    scoop.position.set(0.30, 0.94, 0.25);
+    // Mini pushcart wheel + twin balloons on left
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.03, 8, 14), new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.8 }));
+    wheel.rotation.y = Math.PI / 2;
+    wheel.position.set(-0.34, 0.22, 0.12);
+    const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), new THREE.MeshStandardMaterial({ color: '#38bdf8', roughness: 0.25 }));
+    b1.scale.set(0.95, 1.15, 0.95);
+    b1.position.set(-0.32, 1.48, 0.18);
+    const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.10, 10, 10), new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.25 }));
+    b2.scale.set(0.95, 1.15, 0.95);
+    b2.position.set(-0.22, 1.58, 0.14);
+    group.add(brim, crown, ribbon, apron, cone, scoop, wheel, b1, b2);
+  } else if (role === 'circus_clown') {
+    const ruff = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.06, 14), accentMat);
+    ruff.position.y = 1.18;
+    const redNose = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 10), new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.28 }));
+    redNose.position.set(0, 1.37, 0.20);
+    const jesterHat = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 12), new THREE.MeshStandardMaterial({ color: '#ec4899', roughness: 0.45 }));
+    jesterHat.position.set(-0.04, 1.66, 0);
+    jesterHat.rotation.z = 0.16;
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.5 }));
+    pom.position.set(-0.09, 1.83, 0);
+    // 3 juggling balls orbiting mid-air
+    const jColors = ['#ef4444', '#facc15', '#38bdf8'];
+    [
+      [-0.24, 1.44, 0.24],
+      [0.0, 1.88, 0.20],
+      [0.26, 1.38, 0.24],
+    ].forEach(([jx, jy, jz], ji) => {
+      const ball = new THREE.Mesh(
+        new THREE.SphereGeometry(0.075, 10, 10),
+        new THREE.MeshStandardMaterial({ color: jColors[ji], roughness: 0.25, metalness: 0.1 }),
+      );
+      ball.position.set(jx, jy, jz);
+      group.add(ball);
+    });
+    // Gift balloon cluster on right
+    ['#22c55e', '#f43f5e', '#a855f7'].forEach((hex, bi) => {
+      const bx = 0.36 + (bi - 1) * 0.08;
+      const by = 1.52 + (bi % 2) * 0.12;
+      const balloon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 10), new THREE.MeshStandardMaterial({ color: hex, roughness: 0.25 }));
+      balloon.scale.set(0.95, 1.18, 0.95);
+      balloon.position.set(bx, by, 0.18);
+      group.add(balloon);
+    });
+    group.add(ruff, redNose, jesterHat, pom);
+  } else if (role === 'promoter') {
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.20, 0.12, 12), torsoMat);
+    cap.position.y = 1.54;
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.03, 0.14), accentMat);
+    visor.position.set(0, 1.49, 0.16);
+    const megaphoneCone = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.24, 12), accentMat);
+    megaphoneCone.rotation.x = Math.PI / 2;
+    megaphoneCone.position.set(0.30, 1.06, 0.30);
+    const flyerStack = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.05), new THREE.MeshStandardMaterial({ color: '#fef08a', roughness: 0.5 }));
+    flyerStack.position.set(-0.28, 0.92, 0.24);
+    flyerStack.rotation.z = 0.22;
+    group.add(cap, visor, megaphoneCone, flyerStack);
   } else if (role === 'security') {
     const kepi = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.12, 12), torsoMat);
     kepi.position.y = 1.55;

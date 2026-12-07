@@ -12,6 +12,7 @@ type BridgeListener = () => void;
 
 class InputBridge {
   public joystickMove = { x: 0, y: 0 };
+  public joystickRun = false;
 
   public touchGhost: TouchGhostState = {
     active: false,
