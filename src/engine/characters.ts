@@ -286,11 +286,11 @@ function buildSculptedBodyGeometry(
       ? colors.shirt
       : colors.pants;
 
-  // 1. Sculpted Lathe Torso + Pelvis (blended between root & spine)
-  const pelvisGeo = new THREE.CylinderGeometry(0.145 * hw, 0.155 * hw, 0.18, 12);
-  pelvisGeo.scale(1.15, 1.0, 0.78 * (wz / Math.max(0.75, buildCfg.hipScale)));
+  // 1. Sculpted Lathe Torso + Pelvis (deeply overlapped & smoothly blended between root & spine)
+  const pelvisGeo = new THREE.CylinderGeometry(0.148 * hw, 0.156 * hw, 0.24, 14);
+  pelvisGeo.scale(1.15, 1.0, 0.80 * (wz / Math.max(0.75, buildCfg.hipScale)));
   pelvisGeo.translate(0, 0.88, 0);
-  parts.push(tagSkinAndColor(pelvisGeo, pelvisColor, 'root', 'spine', 0.2));
+  parts.push(tagSkinAndColor(pelvisGeo, pelvisColor, 'root', 'spine', 0.28, { minY: 0.82, maxY: 1.00 }));
 
   if (isSkirtOutfit) {
     if (outfit === 'female_dress') {
@@ -319,20 +319,21 @@ function buildSculptedBodyGeometry(
         ? 0xf8fafc
         : colors.shirt;
 
-  // Sculpted tapered waist -> ribcage -> shoulders via LatheGeometry
+  // Sculpted tapered waist -> ribcage -> shoulders via LatheGeometry (overlaps down into pelvis y=0.89)
   const torsoProfile = [
-    new THREE.Vector2(0.01, 0.0),
-    new THREE.Vector2(0.135 * hw, 0.02),
-    new THREE.Vector2(0.132 * sw, 0.15),
-    new THREE.Vector2(0.165 * sw, 0.34),
+    new THREE.Vector2(0.01, -0.07),
+    new THREE.Vector2(0.136 * hw, -0.03),
+    new THREE.Vector2(0.135 * hw, 0.04),
+    new THREE.Vector2(0.132 * sw, 0.16),
+    new THREE.Vector2(0.166 * sw, 0.34),
     new THREE.Vector2(0.145 * sw, 0.44),
-    new THREE.Vector2(0.065, 0.47),
-    new THREE.Vector2(0.01, 0.48),
+    new THREE.Vector2(0.068, 0.48),
+    new THREE.Vector2(0.01, 0.50),
   ];
   const torsoGeo = new THREE.LatheGeometry(torsoProfile, 14);
-  torsoGeo.scale(1.15, 1.0, 0.72 * (wz / Math.max(0.75, buildCfg.shoulderScale)));
+  torsoGeo.scale(1.15, 1.0, 0.74 * (wz / Math.max(0.75, buildCfg.shoulderScale)));
   torsoGeo.translate(0, 0.96, 0);
-  parts.push(tagSkinAndColor(torsoGeo, torsoMainCol, 'root', 'spine', 0.85, { minY: 0.94, maxY: 1.15 }));
+  parts.push(tagSkinAndColor(torsoGeo, torsoMainCol, 'root', 'spine', 0.85, { minY: 0.89, maxY: 1.12 }));
 
   // Outfit-specific torso tailoring & detailing
   if (role === 'vendor') {
@@ -432,10 +433,10 @@ function buildSculptedBodyGeometry(
     parts.push(tagSkinAndColor(vestBack, jacketColor, 'spine'));
   }
 
-  // Neck + Collar
-  const neck = new THREE.CylinderGeometry(0.052, 0.064, 0.11, 10);
-  neck.translate(0, 1.46, 0);
-  parts.push(tagSkinAndColor(neck, colors.skin, 'spine', 'head', 0.65));
+  // Neck + Collar (overlaps cleanly from upper chest to inside head)
+  const neck = new THREE.CylinderGeometry(0.054, 0.068, 0.15, 10);
+  neck.translate(0, 1.445, 0);
+  parts.push(tagSkinAndColor(neck, colors.skin, 'spine', 'head', 0.55, { minY: 1.38, maxY: 1.50 }));
 
   // Backpack (purchased wearable accessory OR default preset backpack)
   const showBackpack = accessories.has('backpack') || (preset.hasBackpack && !role && !colors.explicitAppearance);
@@ -665,17 +666,21 @@ function buildSculptedBodyGeometry(
         ? jacketColor
         : colors.shirt;
 
-    const shoulderCap = new THREE.SphereGeometry(0.058 * limbThick, 10, 8);
+    const shoulderCap = new THREE.SphereGeometry(0.062 * limbThick, 12, 10);
     shoulderCap.translate(xOff, armBaseY, 0);
-    parts.push(tagSkinAndColor(shoulderCap, sleeveCol, uBone, 'spine', 0.2));
+    parts.push(tagSkinAndColor(shoulderCap, sleeveCol, uBone, 'spine', 0.25));
 
-    const upperArm = new THREE.CylinderGeometry(0.054 * limbThick, 0.046 * limbThick, 0.25, 10);
-    upperArm.translate(xOff, armBaseY - 0.125, 0);
-    parts.push(tagSkinAndColor(upperArm, sleeveCol, uBone, fBone, 0.15, { minY: armBaseY - 0.25, maxY: armBaseY }));
+    const upperArm = new THREE.CylinderGeometry(0.055 * limbThick, 0.047 * limbThick, 0.29, 12);
+    upperArm.translate(xOff, armBaseY - 0.13, 0);
+    parts.push(tagSkinAndColor(upperArm, sleeveCol, uBone, fBone, 0.15, { minY: armBaseY - 0.275, maxY: armBaseY - 0.21 }));
 
-    const forearm = new THREE.CylinderGeometry(0.043 * limbThick, 0.035 * limbThick, 0.24, 10);
+    const elbowCap = new THREE.SphereGeometry(0.048 * limbThick, 10, 8);
+    elbowCap.translate(xOff, armBaseY - 0.25, 0);
+    parts.push(tagSkinAndColor(elbowCap, isLongSleeve ? sleeveCol : colors.skin, uBone, fBone, 0.5));
+
+    const forearm = new THREE.CylinderGeometry(0.045 * limbThick, 0.036 * limbThick, 0.28, 12);
     forearm.translate(xOff, armBaseY - 0.37, 0);
-    parts.push(tagSkinAndColor(forearm, isLongSleeve ? sleeveCol : colors.skin, fBone));
+    parts.push(tagSkinAndColor(forearm, isLongSleeve ? sleeveCol : colors.skin, uBone, fBone, 0.85, { minY: armBaseY - 0.29, maxY: armBaseY - 0.23 }));
 
     if (outfit === 'male_shirtless_tattoo') {
       // Arm tattoo sleeve bands
@@ -686,9 +691,13 @@ function buildSculptedBodyGeometry(
       parts.push(tagSkinAndColor(bandTop, 0x0f172a, uBone), tagSkinAndColor(bandLow, 0x0f172a, fBone));
     }
 
-    const hand = new THREE.SphereGeometry(0.044 * limbThick, 8, 8);
-    hand.scale(0.85, 1.25, 0.72);
-    hand.translate(xOff, armBaseY - 0.50, 0.01);
+    const wristCap = new THREE.SphereGeometry(0.037 * limbThick, 8, 8);
+    wristCap.translate(xOff, armBaseY - 0.48, 0.004);
+    parts.push(tagSkinAndColor(wristCap, colors.skin, fBone));
+
+    const hand = new THREE.SphereGeometry(0.046 * limbThick, 10, 8);
+    hand.scale(0.86, 1.24, 0.74);
+    hand.translate(xOff, armBaseY - 0.51, 0.01);
     parts.push(tagSkinAndColor(hand, colors.skin, fBone));
 
     // Wearable Wristwatch on left wrist
@@ -780,13 +789,25 @@ function buildSculptedBodyGeometry(
         ? colors.skin
         : colors.pants;
 
-    const thigh = new THREE.CylinderGeometry(0.072 * limbThick, 0.058 * limbThick, 0.41, 10);
-    thigh.translate(xOff, hipBaseY - 0.205, 0);
-    parts.push(tagSkinAndColor(thigh, thighCol, tBone, cBone, 0.1, { minY: hipBaseY - 0.41, maxY: hipBaseY }));
+    const hipCap = new THREE.SphereGeometry(0.074 * limbThick, 10, 8);
+    hipCap.translate(xOff, hipBaseY, 0);
+    parts.push(tagSkinAndColor(hipCap, thighCol, 'root', tBone, 0.5));
 
-    const calf = new THREE.CylinderGeometry(0.056 * limbThick, 0.042 * limbThick, 0.37, 10);
+    const thigh = new THREE.CylinderGeometry(0.073 * limbThick, 0.059 * limbThick, 0.46, 12);
+    thigh.translate(xOff, hipBaseY - 0.205, 0);
+    parts.push(tagSkinAndColor(thigh, thighCol, tBone, cBone, 0.1, { minY: hipBaseY - 0.435, maxY: hipBaseY - 0.37 }));
+
+    const kneeCap = new THREE.SphereGeometry(0.059 * limbThick, 10, 8);
+    kneeCap.translate(xOff, hipBaseY - 0.41, 0);
+    parts.push(tagSkinAndColor(kneeCap, calfCol, tBone, cBone, 0.5));
+
+    const calf = new THREE.CylinderGeometry(0.057 * limbThick, 0.043 * limbThick, 0.43, 12);
     calf.translate(xOff, hipBaseY - 0.595, 0);
-    parts.push(tagSkinAndColor(calf, calfCol, cBone));
+    parts.push(tagSkinAndColor(calf, calfCol, tBone, cBone, 0.9, { minY: hipBaseY - 0.45, maxY: hipBaseY - 0.39 }));
+
+    const ankleCap = new THREE.SphereGeometry(0.045 * limbThick, 8, 8);
+    ankleCap.translate(xOff, 0.072, 0.004);
+    parts.push(tagSkinAndColor(ankleCap, calfCol, cBone));
 
     if (outfit === 'male_sport' || outfit === 'female_sport') {
       const sock = new THREE.CylinderGeometry(0.047 * limbThick, 0.044 * limbThick, 0.12, 10);
@@ -1206,13 +1227,108 @@ export function getCharacterAnimationClips(): Record<CharacterAnimAction, THREE.
     ),
   ]);
 
+  // 16. LIE (supine relaxing on back with gentle breathing & slightly bent knees)
+  const lie = new THREE.AnimationClip('lie', 2.8, [
+    posTrack('root', [0, 1.4, 2.8], [[0, 0.15, 0.22], [0, 0.156, 0.22], [0, 0.15, 0.22]]),
+    eulerTrack('root', [0, 2.8], [[-1.52, 0, 0], [-1.52, 0, 0]]),
+    eulerTrack('spine', [0, 1.4, 2.8], [[0.08, 0, 0], [0.11, 0, 0], [0.08, 0, 0]]),
+    eulerTrack('head', [0, 1.4, 2.8], [[0.18, -0.06, 0], [0.21, 0.08, 0], [0.18, -0.06, 0]]),
+    eulerTrack('thighL', [0, 2.8], [[-0.32, 0.06, 0], [-0.32, 0.06, 0]]),
+    eulerTrack('calfL', [0, 2.8], [[0.52, 0, 0], [0.52, 0, 0]]),
+    eulerTrack('thighR', [0, 2.8], [[-0.22, -0.06, 0], [-0.22, -0.06, 0]]),
+    eulerTrack('calfR', [0, 2.8], [[0.36, 0, 0], [0.36, 0, 0]]),
+    eulerTrack('armL', [0, 1.4, 2.8], [[-0.14, 0, -0.26], [-0.12, 0, -0.28], [-0.14, 0, -0.26]]),
+    eulerTrack('forearmL', [0, 2.8], [[-0.35, 0, 0], [-0.35, 0, 0]]),
+    eulerTrack('armR', [0, 1.4, 2.8], [[-0.14, 0, 0.26], [-0.12, 0, 0.28], [-0.14, 0, 0.26]]),
+    eulerTrack('forearmR', [0, 2.8], [[-0.35, 0, 0], [-0.35, 0, 0]]),
+  ]);
+
+  // 17. SLEEP (curled cozy side-resting posture with deep slow breathing)
+  const sleep = new THREE.AnimationClip('sleep', 3.2, [
+    posTrack('root', [0, 1.6, 3.2], [[0, 0.14, 0.18], [0, 0.15, 0.18], [0, 0.14, 0.18]]),
+    eulerTrack('root', [0, 3.2], [[-1.48, 0.12, 0.44], [-1.48, 0.12, 0.44]]),
+    eulerTrack('spine', [0, 1.6, 3.2], [[0.22, 0, 0], [0.26, 0, 0], [0.22, 0, 0]]),
+    eulerTrack('head', [0, 1.6, 3.2], [[0.22, 0.18, 0.14], [0.25, 0.18, 0.14], [0.22, 0.18, 0.14]]),
+    eulerTrack('thighL', [0, 3.2], [[-0.78, 0.08, 0], [-0.78, 0.08, 0]]),
+    eulerTrack('calfL', [0, 3.2], [[1.22, 0, 0], [1.22, 0, 0]]),
+    eulerTrack('thighR', [0, 3.2], [[-0.64, -0.06, 0], [-0.64, -0.06, 0]]),
+    eulerTrack('calfR', [0, 3.2], [[1.08, 0, 0], [1.08, 0, 0]]),
+    eulerTrack('armL', [0, 3.2], [[-1.35, 0.22, -0.18], [-1.35, 0.22, -0.18]]),
+    eulerTrack('forearmL', [0, 3.2], [[-1.55, 0, 0], [-1.55, 0, 0]]),
+    eulerTrack('armR', [0, 1.6, 3.2], [[-0.72, -0.25, 0.18], [-0.68, -0.25, 0.18], [-0.72, -0.25, 0.18]]),
+    eulerTrack('forearmR', [0, 3.2], [[-1.22, 0, 0], [-1.22, 0, 0]]),
+  ]);
+
+  // 18. EXHAUSTED (hunched shoulders, heavy panting, drooping head & buckled knees)
+  const exhausted = new THREE.AnimationClip('exhausted', 1.6, [
+    posTrack('root', [0, 0.8, 1.6], [[0, 0.81, 0], [0, 0.79, 0], [0, 0.81, 0]]),
+    eulerTrack('spine', [0, 0.8, 1.6], [[0.34, 0, 0], [0.42, 0, 0], [0.34, 0, 0]]),
+    eulerTrack('head', [0, 0.8, 1.6], [[0.34, -0.08, 0], [0.42, 0.08, 0], [0.34, -0.08, 0]]),
+    eulerTrack('thighL', [0, 0.8, 1.6], [[-0.2, 0, 0], [-0.24, 0, 0], [-0.2, 0, 0]]),
+    eulerTrack('calfL', [0, 0.8, 1.6], [[0.32, 0, 0], [0.38, 0, 0], [0.32, 0, 0]]),
+    eulerTrack('thighR', [0, 0.8, 1.6], [[-0.2, 0, 0], [-0.24, 0, 0], [-0.2, 0, 0]]),
+    eulerTrack('calfR', [0, 0.8, 1.6], [[0.32, 0, 0], [0.38, 0, 0], [0.32, 0, 0]]),
+    eulerTrack('armL', [0, 0.8, 1.6], [[-0.22, 0, -0.06], [-0.28, 0, -0.08], [-0.22, 0, -0.06]]),
+    eulerTrack('forearmL', [0, 1.6], [[-0.25, 0, 0], [-0.25, 0, 0]]),
+    eulerTrack('armR', [0, 0.8, 1.6], [[-0.22, 0, 0.06], [-0.28, 0, 0.08], [-0.22, 0, 0.06]]),
+    eulerTrack('forearmR', [0, 1.6], [[-0.25, 0, 0], [-0.25, 0, 0]]),
+  ]);
+
+  // 19. PAIN (clutching stomach/chest in discomfort, hunched swaying)
+  const pain = new THREE.AnimationClip('pain', 1.4, [
+    posTrack('root', [0, 0.7, 1.4], [[0, 0.79, 0], [0, 0.765, 0.02], [0, 0.79, 0]]),
+    eulerTrack('spine', [0, 0.35, 0.7, 1.05, 1.4], [[0.42, 0, 0.04], [0.46, 0.06, -0.04], [0.48, 0, 0], [0.45, -0.06, 0.04], [0.42, 0, 0.04]]),
+    eulerTrack('head', [0, 0.7, 1.4], [[0.24, -0.14, 0.08], [0.28, 0.14, -0.08], [0.24, -0.14, 0.08]]),
+    eulerTrack('thighL', [0, 1.4], [[-0.28, 0.05, 0], [-0.28, 0.05, 0]]),
+    eulerTrack('calfL', [0, 1.4], [[0.44, 0, 0], [0.44, 0, 0]]),
+    eulerTrack('thighR', [0, 1.4], [[-0.28, -0.05, 0], [-0.28, -0.05, 0]]),
+    eulerTrack('calfR', [0, 1.4], [[0.44, 0, 0], [0.44, 0, 0]]),
+    eulerTrack('armL', [0, 0.7, 1.4], [[-0.64, 0.45, -0.08], [-0.72, 0.48, -0.08], [-0.64, 0.45, -0.08]]),
+    eulerTrack('forearmL', [0, 1.4], [[-1.38, 0, 0], [-1.38, 0, 0]]),
+    eulerTrack('armR', [0, 0.7, 1.4], [[-0.64, -0.45, 0.08], [-0.72, -0.48, 0.08], [-0.64, -0.45, 0.08]]),
+    eulerTrack('forearmR', [0, 1.4], [[-1.38, 0, 0], [-1.38, 0, 0]]),
+  ]);
+
+  // 20. FAINT (collapsed flat on ground with limp arms & tilted unconscious head)
+  const faint = new THREE.AnimationClip('faint', 2.4, [
+    posTrack('root', [0, 1.2, 2.4], [[0, 0.11, 0.2], [0, 0.114, 0.2], [0, 0.11, 0.2]]),
+    eulerTrack('root', [0, 2.4], [[-1.54, 0.06, 0.22], [-1.54, 0.06, 0.22]]),
+    eulerTrack('spine', [0, 1.2, 2.4], [[0.04, 0.05, 0.06], [0.06, 0.05, 0.06], [0.04, 0.05, 0.06]]),
+    eulerTrack('head', [0, 2.4], [[0.14, 0.36, 0.26], [0.14, 0.36, 0.26]]),
+    eulerTrack('thighL', [0, 2.4], [[-0.08, 0.14, 0], [-0.08, 0.14, 0]]),
+    eulerTrack('calfL', [0, 2.4], [[0.18, 0, 0], [0.18, 0, 0]]),
+    eulerTrack('thighR', [0, 2.4], [[-0.14, -0.18, 0], [-0.14, -0.18, 0]]),
+    eulerTrack('calfR', [0, 2.4], [[0.28, 0, 0], [0.28, 0, 0]]),
+    eulerTrack('armL', [0, 2.4], [[-0.12, 0, -0.78], [-0.12, 0, -0.78]]),
+    eulerTrack('forearmL', [0, 2.4], [[-0.22, 0, 0], [-0.22, 0, 0]]),
+    eulerTrack('armR', [0, 2.4], [[-0.1, 0, 0.85], [-0.1, 0, 0.85]]),
+    eulerTrack('forearmR', [0, 2.4], [[-0.28, 0, 0], [-0.28, 0, 0]]),
+  ]);
+
+  // 21. BOW (polite welcome/thank-you forward bow with respectful arms)
+  const bow = new THREE.AnimationClip('bow', 2.0, [
+    posTrack('root', [0, 0.55, 1.45, 2.0], [[0, 0.85, 0], [0, 0.82, 0], [0, 0.82, 0], [0, 0.85, 0]]),
+    eulerTrack('spine', [0, 0.55, 1.45, 2.0], [[0.03, 0, 0], [0.48, 0, 0], [0.48, 0, 0], [0.03, 0, 0]]),
+    eulerTrack('head', [0, 0.55, 1.45, 2.0], [[0.02, 0, 0], [0.24, 0, 0], [0.24, 0, 0], [0.02, 0, 0]]),
+    eulerTrack('armL', [0, 0.55, 1.45, 2.0], [[-0.14, 0.12, -0.05], [-0.42, 0.36, -0.04], [-0.42, 0.36, -0.04], [-0.14, 0.12, -0.05]]),
+    eulerTrack('forearmL', [0, 0.55, 1.45, 2.0], [[-0.26, 0, 0], [-0.62, 0, 0], [-0.62, 0, 0], [-0.26, 0, 0]]),
+    eulerTrack('armR', [0, 0.55, 1.45, 2.0], [[-0.14, -0.12, 0.05], [-0.42, -0.36, 0.04], [-0.42, -0.36, 0.04], [-0.14, -0.12, 0.05]]),
+    eulerTrack('forearmR', [0, 0.55, 1.45, 2.0], [[-0.26, 0, 0], [-0.62, 0, 0], [-0.62, 0, 0], [-0.26, 0, 0]]),
+  ]);
+
   cachedClips = {
     walk,
     run,
     idle,
     talk,
+    bow,
     laugh,
     sit,
+    lie,
+    sleep,
+    exhausted,
+    pain,
+    faint,
     eat,
     take_photo,
     queue,
@@ -1226,6 +1342,8 @@ export function getCharacterAnimationClips(): Record<CharacterAnimAction, THREE.
   return cachedClips;
 }
 
+export type FaceExpression = 'normal' | 'tired' | 'pain' | 'faint';
+
 export interface SkinnedCharacterHandle {
   group: THREE.Group;
   skinnedMesh: THREE.SkinnedMesh;
@@ -1234,12 +1352,13 @@ export interface SkinnedCharacterHandle {
   actions: Record<CharacterAnimAction, THREE.AnimationAction>;
   currentAction: CharacterAnimAction;
   setAction: (action: CharacterAnimAction, speedMultiplier?: number) => void;
+  setExpression?: (expression: FaceExpression) => void;
   update: (dt: number) => void;
   dispose: () => void;
 }
 
 let sharedSkinClothMat: THREE.MeshStandardMaterial | null = null;
-let sharedFaceMatCache = new Map<number, THREE.MeshStandardMaterial>();
+const sharedFaceMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
 function getSkinClothMat(): THREE.MeshStandardMaterial {
   if (!sharedSkinClothMat) {
@@ -1256,18 +1375,27 @@ function getSkinClothMat(): THREE.MeshStandardMaterial {
   return sharedSkinClothMat;
 }
 
-function getFaceMatForSkin(skinHex: number): THREE.MeshStandardMaterial {
-  const existing = sharedFaceMatCache.get(skinHex);
+function getFaceMatForSkin(skinHex: number, expression: FaceExpression = 'normal'): THREE.MeshStandardMaterial {
+  const key = `${skinHex}_${expression}`;
+  const existing = sharedFaceMatCache.get(key);
   if (existing) return existing;
   const tex = getProceduralTextures();
+  const faceTex =
+    expression === 'faint'
+      ? tex.npcFaceFaintMap
+      : expression === 'pain'
+        ? tex.npcFacePainMap
+        : expression === 'tired'
+          ? tex.npcFaceTiredMap
+          : tex.npcFaceMap;
   const mat = new THREE.MeshStandardMaterial({
-    map: tex.npcFaceMap,
+    map: faceTex,
     color: skinHex,
     roughness: 0.72,
     metalness: 0.0,
     envMapIntensity: 0.35,
   });
-  sharedFaceMatCache.set(skinHex, mat);
+  sharedFaceMatCache.set(key, mat);
   return mat;
 }
 
@@ -1313,6 +1441,7 @@ export function createSkinnedCharacter(
   });
 
   let currentAction: CharacterAnimAction = 'idle';
+  let currentExpr: FaceExpression = 'normal';
   actions.idle.play();
 
   const setAction = (next: CharacterAnimAction, speedMultiplier = 1) => {
@@ -1325,6 +1454,12 @@ export function createSkinnedCharacter(
       prevAct.crossFadeTo(targetAct, 0.24, true);
       currentAction = next;
     }
+  };
+
+  const setExpression = (nextExpr: FaceExpression) => {
+    if (nextExpr === currentExpr) return;
+    currentExpr = nextExpr;
+    headMesh.material = getFaceMatForSkin(colors.skin, nextExpr);
   };
 
   const update = (dt: number) => {
@@ -1346,9 +1481,70 @@ export function createSkinnedCharacter(
     actions,
     currentAction,
     setAction,
+    setExpression,
     update,
     dispose,
   };
+}
+
+const _carryArmEuler = new THREE.Euler();
+const _carryArmQuat = new THREE.Quaternion();
+const _carryForeEuler = new THREE.Euler();
+const _carryForeQuat = new THREE.Quaternion();
+const _gripLocalOffset = new THREE.Vector3();
+const _gripLocalQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.48, 0, 0));
+
+/**
+ * Bends right upper arm & forearm subtly into a natural carrying posture when holding an item,
+ * then locks the held 3D prop directly inside the right palm socket.
+ */
+export function applyHeldItemToCharacter(
+  handle: SkinnedCharacterHandle,
+  propGroup: THREE.Group,
+  action: CharacterAnimAction,
+  heldItem: HeldItemType,
+  mountScale = 1,
+): void {
+  const bones = handle.skinnedMesh?.skeleton?.bones;
+  const armR = bones?.[BONE_INDEX.armR];
+  const forearmR = bones?.[BONE_INDEX.forearmR];
+
+  if (armR && forearmR) {
+    const canCarryBend =
+      action === 'idle' ||
+      action === 'walk' ||
+      action === 'queue' ||
+      action === 'talk' ||
+      action === 'exhausted' ||
+      action === 'sit';
+    if (canCarryBend) {
+      const targetArmX = heldItem === 'camera' ? -0.52 : -0.34;
+      const targetForeX = heldItem === 'camera' ? -1.25 : -1.16;
+      _carryArmEuler.set(targetArmX, -0.08, 0.08, 'YXZ');
+      _carryArmQuat.setFromEuler(_carryArmEuler);
+      armR.quaternion.slerp(_carryArmQuat, 0.72);
+      _carryForeEuler.set(targetForeX, 0, 0, 'YXZ');
+      _carryForeQuat.setFromEuler(_carryForeEuler);
+      forearmR.quaternion.slerp(_carryForeQuat, 0.86);
+    }
+
+    handle.group.updateMatrixWorld(true);
+    _gripLocalOffset.set(0, -0.255, 0.014).applyMatrix4(forearmR.matrixWorld);
+    forearmR.getWorldQuaternion(propGroup.quaternion);
+    propGroup.quaternion.multiply(_gripLocalQuat);
+    propGroup.position.copy(_gripLocalOffset);
+    propGroup.scale.setScalar(handle.group.scale.x * mountScale);
+    return;
+  }
+
+  // Fallback for custom GLB rigs without matching named forearm bone
+  _gripLocalOffset
+    .set(0.26, 0.96, 0.22)
+    .applyQuaternion(handle.group.quaternion)
+    .add(handle.group.position);
+  propGroup.position.copy(_gripLocalOffset);
+  propGroup.quaternion.copy(handle.group.quaternion);
+  propGroup.scale.setScalar(handle.group.scale.x * mountScale);
 }
 
 export function createHeldPropGroup(itemType: Exclude<HeldItemType, 'none'>): THREE.Group {
@@ -1356,185 +1552,185 @@ export function createHeldPropGroup(itemType: Exclude<HeldItemType, 'none'>): TH
 
   if (itemType === 'ice_cream') {
     const coneMat = new THREE.MeshStandardMaterial({ color: 0xe6a15c, roughness: 0.78 });
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.16, 10), coneMat);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.15, 10), coneMat);
     cone.rotation.x = Math.PI;
-    cone.position.set(0, 0.06, 0.04);
+    cone.position.set(0, 0.015, 0);
     group.add(cone);
 
     const scoop1 = new THREE.Mesh(
-      new THREE.SphereGeometry(0.058, 12, 10),
+      new THREE.SphereGeometry(0.055, 12, 10),
       new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.52 }),
     );
-    scoop1.position.set(0, 0.155, 0.04);
+    scoop1.position.set(0, 0.105, 0);
     group.add(scoop1);
 
     const scoop2 = new THREE.Mesh(
-      new THREE.SphereGeometry(0.046, 10, 8),
+      new THREE.SphereGeometry(0.044, 10, 8),
       new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.48 }),
     );
-    scoop2.position.set(0, 0.215, 0.04);
+    scoop2.position.set(0, 0.16, 0);
     group.add(scoop2);
 
     const cherry = new THREE.Mesh(
-      new THREE.SphereGeometry(0.018, 8, 8),
+      new THREE.SphereGeometry(0.017, 8, 8),
       new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.28 }),
     );
-    cherry.position.set(0, 0.26, 0.04);
+    cherry.position.set(0, 0.205, 0);
     group.add(cherry);
   } else if (itemType === 'drink') {
     const cup = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.052, 0.04, 0.15, 12),
+      new THREE.CylinderGeometry(0.05, 0.038, 0.145, 12),
       new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, metalness: 0.08 }),
     );
-    cup.position.set(0, 0.08, 0.04);
+    cup.position.set(0, 0.02, 0);
     group.add(cup);
 
     const lid = new THREE.Mesh(
-      new THREE.SphereGeometry(0.052, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      new THREE.SphereGeometry(0.05, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5),
       new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }),
     );
-    lid.position.set(0, 0.155, 0.04);
+    lid.position.set(0, 0.092, 0);
     group.add(lid);
 
     const straw = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.008, 0.008, 0.11, 8),
+      new THREE.CylinderGeometry(0.007, 0.007, 0.105, 8),
       new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.35 }),
     );
-    straw.position.set(0.014, 0.22, 0.04);
+    straw.position.set(0.012, 0.155, 0);
     straw.rotation.z = -0.22;
     group.add(straw);
   } else if (itemType === 'camera') {
     const body = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.09, 0.07),
+      new THREE.BoxGeometry(0.135, 0.085, 0.068),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.3 }),
     );
-    body.position.set(0, 0.06, 0.06);
+    body.position.set(0, 0.015, 0.01);
     group.add(body);
 
     const lens = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.032, 0.036, 0.05, 12),
+      new THREE.CylinderGeometry(0.03, 0.034, 0.05, 12),
       new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.25, metalness: 0.75 }),
     );
     lens.rotation.x = Math.PI / 2;
-    lens.position.set(0, 0.06, 0.11);
+    lens.position.set(0, 0.015, 0.055);
     group.add(lens);
 
     const glass = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.022, 0.022, 0.012, 10),
+      new THREE.CylinderGeometry(0.021, 0.021, 0.012, 10),
       new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.1, metalness: 0.9 }),
     );
     glass.rotation.x = Math.PI / 2;
-    glass.position.set(0, 0.06, 0.135);
+    glass.position.set(0, 0.015, 0.08);
     group.add(glass);
 
     const shutter = new THREE.Mesh(
       new THREE.CylinderGeometry(0.012, 0.012, 0.018, 8),
       new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 }),
     );
-    shutter.position.set(-0.042, 0.112, 0.06);
+    shutter.position.set(-0.04, 0.064, 0.01);
     group.add(shutter);
   } else if (itemType === 'coffee') {
     const saucer = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.082, 0.056, 0.014, 14),
+      new THREE.CylinderGeometry(0.078, 0.054, 0.014, 14),
       new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 }),
     );
-    saucer.position.set(0, 0.02, 0.06);
+    saucer.position.set(0, -0.01, 0.01);
     group.add(saucer);
 
     const mug = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.052, 0.042, 0.095, 14),
+      new THREE.CylinderGeometry(0.05, 0.04, 0.092, 14),
       new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.28 }),
     );
-    mug.position.set(0, 0.072, 0.06);
+    mug.position.set(0, 0.04, 0.01);
     group.add(mug);
 
     const handle = new THREE.Mesh(
-      new THREE.TorusGeometry(0.025, 0.008, 6, 12, Math.PI),
+      new THREE.TorusGeometry(0.024, 0.008, 6, 12, Math.PI),
       new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.28 }),
     );
     handle.rotation.z = -Math.PI / 2;
-    handle.position.set(0.052, 0.072, 0.06);
+    handle.position.set(0.05, 0.04, 0.01);
     group.add(handle);
 
     const foam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.046, 0.046, 0.012, 12),
+      new THREE.CylinderGeometry(0.044, 0.044, 0.012, 12),
       new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65 }),
     );
-    foam.position.set(0, 0.118, 0.06);
+    foam.position.set(0, 0.085, 0.01);
     group.add(foam);
   } else if (itemType === 'food_tray') {
     const tray = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 0.016, 0.16),
+      new THREE.BoxGeometry(0.21, 0.016, 0.15),
       new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45 }),
     );
-    tray.position.set(0, 0.025, 0.09);
+    tray.position.set(0, 0.022, 0.04);
     group.add(tray);
 
     const plate = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.05, 0.014, 12),
+      new THREE.CylinderGeometry(0.058, 0.048, 0.014, 12),
       new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 }),
     );
-    plate.position.set(-0.035, 0.04, 0.09);
+    plate.position.set(-0.032, 0.036, 0.04);
     group.add(plate);
 
     const burger = new THREE.Mesh(
-      new THREE.SphereGeometry(0.038, 10, 8),
+      new THREE.SphereGeometry(0.036, 10, 8),
       new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6 }),
     );
     burger.scale.set(1, 0.68, 1);
-    burger.position.set(-0.035, 0.062, 0.09);
+    burger.position.set(-0.032, 0.058, 0.04);
     group.add(burger);
 
     const drinkCup = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.028, 0.022, 0.09, 10),
+      new THREE.CylinderGeometry(0.027, 0.021, 0.085, 10),
       new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35 }),
     );
-    drinkCup.position.set(0.062, 0.075, 0.09);
+    drinkCup.position.set(0.058, 0.07, 0.04);
     group.add(drinkCup);
   } else if (itemType === 'popcorn') {
     const tub = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.066, 0.048, 0.145, 12),
+      new THREE.CylinderGeometry(0.064, 0.046, 0.14, 12),
       new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.55 }),
     );
-    tub.position.set(0, 0.08, 0.05);
+    tub.position.set(0, 0.025, 0.01);
     group.add(tub);
 
     const stripe = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.068, 0.052, 0.055, 12),
+      new THREE.CylinderGeometry(0.066, 0.05, 0.052, 12),
       new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 }),
     );
-    stripe.position.set(0, 0.085, 0.05);
+    stripe.position.set(0, 0.03, 0.01);
     group.add(stripe);
 
     const popMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, roughness: 0.78 });
     [
-      [0, 0.16, 0.05],
-      [-0.026, 0.155, 0.036],
-      [0.026, 0.155, 0.062],
-      [0.012, 0.172, 0.04],
+      [0, 0.105, 0.01],
+      [-0.024, 0.1, -0.004],
+      [0.024, 0.1, 0.022],
+      [0.01, 0.118, 0.0],
     ].forEach(([px, py, pz]) => {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), popMat);
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.027, 8, 8), popMat);
       puff.position.set(px, py, pz);
       group.add(puff);
     });
   } else if (itemType === 'laser_gun') {
     const grip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.042, 0.1, 0.05),
+      new THREE.BoxGeometry(0.038, 0.092, 0.046),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.4 }),
     );
-    grip.position.set(0, 0.03, 0.04);
-    grip.rotation.x = 0.25;
+    grip.position.set(0, 0.0, 0.0);
+    grip.rotation.x = 0.22;
     group.add(grip);
 
     const barrel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.048, 0.055, 0.22),
+      new THREE.BoxGeometry(0.044, 0.052, 0.21),
       new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.65 }),
     );
-    barrel.position.set(0, 0.09, 0.1);
+    barrel.position.set(0, 0.056, 0.062);
     group.add(barrel);
 
     const neonStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.054, 0.02, 0.16),
+      new THREE.BoxGeometry(0.05, 0.018, 0.15),
       new THREE.MeshStandardMaterial({
         color: 0x22d3ee,
         emissive: 0x06b6d4,
@@ -1542,27 +1738,27 @@ export function createHeldPropGroup(itemType: Exclude<HeldItemType, 'none'>): TH
         roughness: 0.2,
       }),
     );
-    neonStrip.position.set(0, 0.115, 0.11);
+    neonStrip.position.set(0, 0.08, 0.072);
     group.add(neonStrip);
   } else {
     // gift_box
     const box = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 0.13, 0.14),
+      new THREE.BoxGeometry(0.135, 0.125, 0.135),
       new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.5 }),
     );
-    box.position.set(0, 0.065, 0.08);
+    box.position.set(0, 0.045, 0.02);
     group.add(box);
 
     const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.3, metalness: 0.25 });
-    const bandA = new THREE.Mesh(new THREE.BoxGeometry(0.148, 0.136, 0.028), ribbonMat);
-    bandA.position.set(0, 0.065, 0.08);
-    const bandB = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.136, 0.148), ribbonMat);
-    bandB.position.set(0, 0.065, 0.08);
-    const bowL = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.008, 6, 12), ribbonMat);
-    bowL.position.set(-0.02, 0.145, 0.08);
+    const bandA = new THREE.Mesh(new THREE.BoxGeometry(0.142, 0.132, 0.026), ribbonMat);
+    bandA.position.set(0, 0.045, 0.02);
+    const bandB = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.132, 0.142), ribbonMat);
+    bandB.position.set(0, 0.045, 0.02);
+    const bowL = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.008, 6, 12), ribbonMat);
+    bowL.position.set(-0.02, 0.122, 0.02);
     bowL.rotation.y = 0.5;
-    const bowR = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.008, 6, 12), ribbonMat);
-    bowR.position.set(0.02, 0.145, 0.08);
+    const bowR = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.008, 6, 12), ribbonMat);
+    bowR.position.set(0.02, 0.122, 0.02);
     bowR.rotation.y = -0.5;
     group.add(bandA, bandB, bowL, bowR);
   }

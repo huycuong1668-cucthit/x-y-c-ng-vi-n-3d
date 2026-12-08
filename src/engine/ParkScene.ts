@@ -22,7 +22,7 @@ import {
 } from '../types/game';
 import { AnimatedBuildingHandle, buildProceduralBuilding, getFinishProps } from './models';
 import { applyWindSwayShader, createProceduralHdrEnv, ensureUv2, sharedShaderUniforms } from './assetPipeline';
-import { BONE_INDEX, createHeldPropGroup, createSkinnedCharacter, SkinnedCharacterHandle } from './characters';
+import { applyHeldItemToCharacter, createHeldPropGroup, createSkinnedCharacter, FaceExpression, SkinnedCharacterHandle } from './characters';
 import { createCustomGlbCharacterHandle } from './customGlbCharacter';
 import { getProceduralTextures } from './textures';
 import { detectRecommendedQuality, isMobileOrTabletDevice } from './deviceDetect';
@@ -70,8 +70,6 @@ const _fwdVec = new THREE.Vector3();
 const _chaseOffset = new THREE.Vector3();
 const _eyePos = new THREE.Vector3();
 const _lookTarget = new THREE.Vector3();
-const _handPos = new THREE.Vector3();
-const _handQuat = new THREE.Quaternion();
 
 export function detectSoftwareWebGL(): boolean {
   try {
@@ -3199,6 +3197,7 @@ export class ParkSceneEngine {
   }
 
   private resolveNpcAnimAction(n: ReturnType<typeof useParkStore.getState>['npcs'][number]): CharacterAnimAction {
+    if (n.isFainted) return 'faint';
     if (n.animAction) return n.animAction;
     switch (n.state) {
       case 'resting':
@@ -3299,9 +3298,13 @@ export class ParkSceneEngine {
         const dx = px - cx;
         const dz = pz - cz;
         const d2 = dx * dx + dz * dz;
-        const isPriority = Boolean(n.isLiveViewer || n.customAvatarUrl || (n.id === followedNpcId && !isFollowedNpcPov));
+        const activePlayerId = storeState.activePlayerNpcId;
+        const isPriority = Boolean(
+          n.id === activePlayerId || n.isLiveViewer || n.customAvatarUrl || (n.id === followedNpcId && !isFollowedNpcPov),
+        );
         if (isPriority) {
-          const priorityScore = n.id === followedNpcId ? -200000 : n.isLiveViewer ? d2 - 50000 : d2;
+          const priorityScore =
+            n.id === activePlayerId ? -500000 : n.id === followedNpcId ? -200000 : n.isLiveViewer ? d2 - 50000 : d2;
           priorityCands.push({ idx: i, distSq: priorityScore });
         } else if (this.heroBudget > 0) {
           const maxD2 = this.heroNpcPool.has(n.id) ? heroExitDistSq : heroMaxDistSq;
@@ -3507,6 +3510,19 @@ export class ParkSceneEngine {
           hero.group.visible = !hideSelfForPov;
           const baseScale = (hero.group.userData.baseScale as number) || hero.group.scale.x;
           hero.setAction(action, action === 'run' ? 1.25 : 1.0);
+          const hygieneVal = n.hygiene ?? n.bladder;
+          const livingScore = Math.max(
+            0,
+            Math.min(100, 100 - (n.hunger * 0.35 + n.thirst * 0.35 + ((n.bladder + hygieneVal) * 0.5) * 0.3)),
+          );
+          const expr: FaceExpression = n.isFainted
+            ? 'faint'
+            : livingScore < 25 || action === 'pain'
+              ? 'pain'
+              : n.energy < 25 || action === 'exhausted'
+                ? 'tired'
+                : 'normal';
+          hero.setExpression?.(expr);
           hero.update(animDt);
           if (hasMountedSeat) {
             hero.group.position.copy(_seatPos);
@@ -3532,25 +3548,13 @@ export class ParkSceneEngine {
               heldEntry = { group: propGroup, itemType: n.heldItem };
               this.npcHeldItemPool.set(n.id, heldEntry);
             }
-            const rightForearm = !n.customAvatarUrl
-              ? hero.skinnedMesh?.skeleton?.bones?.[BONE_INDEX.forearmR]
-              : undefined;
-            if (rightForearm) {
-              hero.group.updateMatrixWorld(true);
-              _handPos.set(0, -0.24, 0.03).applyMatrix4(rightForearm.matrixWorld);
-              rightForearm.getWorldQuaternion(_handQuat);
-              heldEntry.group.position.copy(_handPos);
-              heldEntry.group.quaternion.copy(_handQuat);
-              heldEntry.group.scale.setScalar(baseScale * (hasMountedSeat ? mountScale : 1));
-            } else {
-              _handPos
-                .set(0.28 * s, 0.96 * s, 0.18 * s)
-                .applyQuaternion(hero.group.quaternion)
-                .add(hero.group.position);
-              heldEntry.group.position.copy(_handPos);
-              heldEntry.group.quaternion.copy(hero.group.quaternion);
-              heldEntry.group.scale.setScalar(s * (hasMountedSeat ? mountScale : 1));
-            }
+            applyHeldItemToCharacter(
+              hero,
+              heldEntry.group,
+              action,
+              n.heldItem,
+              hasMountedSeat ? mountScale : 1,
+            );
           }
         }
       }
@@ -3644,10 +3648,11 @@ export class ParkSceneEngine {
       const isRiding = action === 'ride';
       const isSeated = action === 'sit' || isRiding;
       const isSwimming = hasMountedSeat && seatPose === 'swim';
+      const isSupine = !hasMountedSeat && (action === 'lie' || action === 'sleep' || action === 'faint');
       const isCelebrating = action === 'celebrate' || action === 'laugh';
       const isJumping = !hasMountedSeat && action === 'jump';
       const isPickingUp = !hasMountedSeat && action === 'pickup';
-      const isDisappointed = !hasMountedSeat && action === 'disappointed';
+      const isDisappointed = !hasMountedSeat && (action === 'disappointed' || action === 'exhausted' || action === 'pain');
       const hasHeldItem = Boolean(n.heldItem && n.heldItem !== 'none');
       const pickupBend = isPickingUp ? 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 5.2 + n.id)) : 0;
 
@@ -3677,6 +3682,12 @@ export class ParkSceneEngine {
       if (!hasMountedSeat) {
         _seatPos.set(n.x, 0, n.z);
         _seatQuat.setFromEuler(_euler.set(0, heading, 0, 'YXZ'));
+        if (isSupine) {
+          _seatPos.y += 0.14 * effS;
+          const supineRoll = action === 'sleep' ? 0.42 : action === 'faint' ? 0.22 : 0;
+          _partQuat.setFromEuler(_euler.set(-Math.PI * 0.5, 0, supineRoll, 'YXZ'));
+          _seatQuat.multiply(_partQuat);
+        }
       } else if (isSwimming) {
         const swimRoll = Math.sin(elapsed * 6.0 + n.id * 1.3) * 0.16;
         _seatPos.y += (0.03 + Math.sin(elapsed * 5.8 + n.id) * 0.015) * effS;
@@ -3684,7 +3695,7 @@ export class ParkSceneEngine {
         _seatQuat.multiply(_partQuat);
       }
 
-      const swimPivotY = isSwimming ? -0.72 * effS : 0;
+      const swimPivotY = isSwimming || isSupine ? -0.72 * effS : 0;
       const composeSeatedPart = (lx: number, ly: number, lz: number, rx: number, ry: number, rz: number, ps: number) => {
         _partOffset.set(lx, ly + swimPivotY, lz).applyQuaternion(_seatQuat).add(_seatPos);
         _partQuat.setFromEuler(_euler.set(rx, ry, rz, 'YXZ')).premultiply(_seatQuat);
@@ -5978,8 +5989,9 @@ export class ParkSceneEngine {
       const shoulderOffset = 0.21 * s;
       let isHeroStaff = heroStaffIds.has(m.id);
       const hideStaffSelfForPov = isFollowedStaffPov && m.id === followedStaffId;
+      const isBowingStaff = m.animAction === 'bow' && (m.animTimer ?? 0) > 0;
       const isTicketTalking =
-        m.role === 'ticket_seller' &&
+        (m.role === 'ticket_seller' || m.role === 'restaurant_staff' || m.role === 'promoter') &&
         Boolean(m.speechText && m.speechExpiresAt && Date.now() < m.speechExpiresAt);
 
       if (isHeroStaff) {
@@ -6008,20 +6020,22 @@ export class ParkSceneEngine {
           hero.group.visible = !hideStaffSelfForPov;
           const staffAction: CharacterAnimAction = isPoliceChasing
             ? 'run'
-            : isClown || isCircusClown
-              ? isMoving
-                ? 'walk'
-                : 'laugh'
-              : (isPromoter && isWorking) || isTicketTalking
-                ? isTicketTalking
-                  ? 'talk'
-                  : 'celebrate'
-                : isMoving
+            : isBowingStaff
+              ? 'bow'
+              : isClown || isCircusClown
+                ? isMoving
                   ? 'walk'
-                  : isWorking
+                  : 'laugh'
+                : (isPromoter && isWorking) || isTicketTalking
+                  ? isTicketTalking
                     ? 'talk'
-                    : 'idle';
-          hero.setAction(staffAction, isClown ? 1.15 : isPoliceChasing ? 1.1 : isTicketTalking ? 1.18 : 1.0);
+                    : 'celebrate'
+                  : isMoving
+                    ? 'walk'
+                    : isWorking
+                      ? 'talk'
+                      : 'idle';
+          hero.setAction(staffAction, isClown ? 1.15 : isPoliceChasing ? 1.1 : isBowingStaff ? 1.0 : isTicketTalking ? 1.18 : 1.0);
           hero.update(animDt);
           hero.group.position.set(sx, riderLiftY, sz);
           hero.group.rotation.y = heading;
@@ -6070,30 +6084,37 @@ export class ParkSceneEngine {
         _color.set(pantsPalette[m.role] ?? '#1e293b');
         this.staffHipsMesh.setColorAt(i, _color);
 
+        const bowPitch = isBowingStaff ? Math.sin(Math.min(1, (2.1 - (m.animTimer ?? 0)) / 2.1) * Math.PI) * 0.44 : 0;
+
         // Uniform Torso
-        _vec3.set(sx, 0.84 * s + bob + riderLiftY, sz);
+        _euler.set(bowPitch, heading, 0, 'YXZ');
+        _quat.setFromEuler(_euler);
+        _vec3.set(sx + fwdX * bowPitch * 0.14, 0.84 * s + bob + riderLiftY - bowPitch * 0.04, sz + fwdZ * bowPitch * 0.14);
         _mat4.compose(_vec3, _quat, _scale);
         this.staffBodyMesh.setMatrixAt(i, _mat4);
         _color.set(info.color);
         this.staffBodyMesh.setColorAt(i, _color);
 
         // Head & Nose & Hair
-        const headY = 1.13 * s + 0.16 + bob + riderLiftY;
-        _vec3.set(sx, headY, sz);
+        const headFwdShift = bowPitch * 0.34;
+        const headY = 1.13 * s + 0.16 + bob + riderLiftY - bowPitch * 0.14;
+        _euler.set(bowPitch * 1.15, heading, 0, 'YXZ');
+        _quat.setFromEuler(_euler);
+        _vec3.set(sx + fwdX * headFwdShift, headY, sz + fwdZ * headFwdShift);
         _scale.set(1, 1, 1);
         _mat4.compose(_vec3, _quat, _scale);
         this.staffHeadMesh.setMatrixAt(i, _mat4);
         _color.setHex(skinHex);
         this.staffHeadMesh.setColorAt(i, _color);
 
-        _vec3.set(sx + fwdX * 0.16, headY - 0.012, sz + fwdZ * 0.16);
+        _vec3.set(sx + fwdX * (0.16 + headFwdShift), headY - 0.012 - bowPitch * 0.04, sz + fwdZ * (0.16 + headFwdShift));
         _mat4.compose(_vec3, _quat, _scale);
         this.staffNoseMesh.setMatrixAt(i, _mat4);
         if (isClown || isCircusClown) _color.set('#ef4444');
         else _color.setHex(skinHex).multiplyScalar(0.92);
         this.staffNoseMesh.setColorAt(i, _color);
 
-        _vec3.set(sx, headY + 0.015, sz);
+        _vec3.set(sx + fwdX * headFwdShift, headY + 0.015, sz + fwdZ * headFwdShift);
         _mat4.compose(_vec3, _quat, _scale);
         this.staffHairMesh.setMatrixAt(i, _mat4);
         _color.setHex(isClown ? 0x06b6d4 : isCircusClown ? 0xec4899 : hairHex);
@@ -6134,7 +6155,7 @@ export class ParkSceneEngine {
             _scale.set(1.02, 1.05, 1.02);
             _color.set(info.color);
           }
-          _vec3.set(sx, headY + 0.11, sz);
+          _vec3.set(sx + fwdX * headFwdShift, headY + 0.11, sz + fwdZ * headFwdShift);
           _mat4.compose(_vec3, _quat, _scale);
           this.staffHatMesh.setMatrixAt(i, _mat4);
           this.staffHatMesh.setColorAt(i, _color);
@@ -6142,20 +6163,22 @@ export class ParkSceneEngine {
 
         // Arms & Hands
         _scale.set(s, s, s);
-        const lArmPitch = isClown
-          ? -0.62
-          : isCircusClown
-            ? isMoving
-              ? -0.82
-              : -0.82 + Math.sin(elapsed * 5.2 + i) * 0.45
-            : isPromoter && isWorking
-              ? -1.05 + workMotion * 0.4
-              : isVendor
-                ? -0.85
-                : -armSwing;
+        const lArmPitch = isBowingStaff
+          ? -0.45
+          : isClown
+            ? -0.62
+            : isCircusClown
+              ? isMoving
+                ? -0.82
+                : -0.82 + Math.sin(elapsed * 5.2 + i) * 0.45
+              : isPromoter && isWorking
+                ? -1.05 + workMotion * 0.4
+                : isVendor
+                  ? -0.85
+                  : -armSwing;
         _euler.set(lArmPitch, heading, -0.06, 'YXZ');
         _quat.setFromEuler(_euler);
-        _vec3.set(sx - rightX * shoulderOffset, shoulderY, sz - rightZ * shoulderOffset);
+        _vec3.set(sx - rightX * shoulderOffset + fwdX * bowPitch * 0.18, shoulderY - bowPitch * 0.08, sz - rightZ * shoulderOffset + fwdZ * bowPitch * 0.18);
         _mat4.compose(_vec3, _quat, _scale);
         this.staffArmLMesh.setMatrixAt(i, _mat4);
         this.staffHandLMesh.setMatrixAt(i, _mat4);
@@ -6165,8 +6188,9 @@ export class ParkSceneEngine {
         this.staffHandLMesh.setColorAt(i, _color);
 
         // Right arm holds role tool & animates work action
-        const rArmPitch =
-          isPoliceChasing || (isPolice && isWorking)
+        const rArmPitch = isBowingStaff
+          ? -0.45
+          : isPoliceChasing || (isPolice && isWorking)
             ? -1.25
             : isPolice
               ? -0.65
@@ -6194,7 +6218,7 @@ export class ParkSceneEngine {
 
         _euler.set(rArmPitch, heading, 0.06, 'YXZ');
         _quat.setFromEuler(_euler);
-        _vec3.set(sx + rightX * shoulderOffset, shoulderY, sz + rightZ * shoulderOffset);
+        _vec3.set(sx + rightX * shoulderOffset + fwdX * bowPitch * 0.18, shoulderY - bowPitch * 0.08, sz + rightZ * shoulderOffset + fwdZ * bowPitch * 0.18);
         _mat4.compose(_vec3, _quat, _scale);
         this.staffArmRMesh.setMatrixAt(i, _mat4);
         this.staffHandRMesh.setMatrixAt(i, _mat4);
@@ -6638,7 +6662,7 @@ export class ParkSceneEngine {
       }
     }
 
-    // 7. Police Military Parade (1 Flag Commander + 6 Soldiers + 2 Trumpeters + 4 Drummers) 3D Sync
+    // 7. Police Military Parade (1 Flag Commander + 6 Soldiers) 3D Sync
     const activeParadeIds = this.scratchActiveIdsB;
     activeParadeIds.clear();
     if (state.parade?.active) {

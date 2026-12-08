@@ -18,6 +18,21 @@ import {
   SKIN_TONE_PRESETS,
   WearableAccessoryId,
 } from './src/data/cosmetics.ts';
+import { buildStarterParkLayout } from './src/data/starterPark.ts';
+import type {
+  AgeGroup,
+  CharacterAnimAction,
+  GenderType,
+  HeldItemType,
+  MaterialFinish,
+  PathNode,
+  PeerEnterTuple,
+  PeerUpdateTuple,
+  PetChoice,
+  SyncWorldBuilding,
+  SyncWorldState,
+  WeatherType,
+} from './src/types/game.ts';
 
 dotenv.config();
 
@@ -25,11 +40,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const isProduction = process.env.NODE_ENV === 'production';
 const PORT = Math.max(1, Number(process.env.PORT) || 3000);
-
-type GenderType = 'male' | 'female';
-type AgeGroup = 'child' | 'teen' | 'adult' | 'senior';
-type PetChoice = 'none' | 'corgi' | 'retriever' | 'poodle';
-type HeldItemType = 'none' | 'ice_cream' | 'drink' | 'camera' | 'gift_box';
 
 interface LiveRoomConfig {
   coinsPerMinute: number;
@@ -80,6 +90,21 @@ interface ServerViewer {
   source: 'tiktok' | 'web';
   joinedAt: number;
   lastSeenAt: number;
+  x: number;
+  z: number;
+  yaw: number;
+  action: CharacterAnimAction;
+  cellKey: number;
+  posSeq: number;
+  hostPosDirty: boolean;
+  lastChatText: string;
+  lastChatExpiresAt: number;
+}
+
+interface ViewerSocketAoiState {
+  viewerKey: string;
+  aoi: Map<string, number>;
+  lastActiveCount: number;
 }
 
 interface ServerAttraction {
@@ -119,8 +144,11 @@ interface RoomState {
   hostToken: string;
   hostSockets: Set<WebSocket>;
   viewerSockets: Map<WebSocket, string>;
+  socketAoi: Map<WebSocket, ViewerSocketAoiState>;
   viewers: Map<string, ServerViewer>;
+  spatialGrid: Map<number, Set<string>>;
   attractions: ServerAttraction[];
+  world: SyncWorldState;
   customAvatars: CustomGlbAvatar[];
   parkTicketPrice: number;
   config: LiveRoomConfig;
@@ -283,6 +311,100 @@ function safeTokenEquals(a: string, b: string): boolean {
   return crypto.timingSafeEqual(ab, bb);
 }
 
+const SPATIAL_CELL_SIZE = 24;
+const MAX_AOI_PEERS = 60;
+const AGE_GROUP_LIST: AgeGroup[] = ['child', 'teen', 'adult', 'senior'];
+const VALID_ACTIONS = new Set<CharacterAnimAction>([
+  'walk',
+  'run',
+  'idle',
+  'talk',
+  'bow',
+  'laugh',
+  'sit',
+  'lie',
+  'sleep',
+  'exhausted',
+  'pain',
+  'faint',
+  'eat',
+  'take_photo',
+  'queue',
+  'ride',
+  'swim',
+  'celebrate',
+  'disappointed',
+  'jump',
+  'pickup',
+]);
+const VALID_WEATHERS = new Set<WeatherType>(['sunny', 'cloudy', 'rain', 'fog']);
+const VALID_FINISHES = new Set<MaterialFinish>(['standard', 'metallic', 'matte', 'glossy']);
+
+function computeCellKey(x: number, z: number): number {
+  const cx = Math.floor(x / SPATIAL_CELL_SIZE) + 16;
+  const cz = Math.floor(z / SPATIAL_CELL_SIZE) + 16;
+  return cx * 64 + cz;
+}
+
+function updateViewerSpatialCell(room: RoomState, viewer: ServerViewer) {
+  const nextCell = computeCellKey(viewer.x, viewer.z);
+  if (nextCell === viewer.cellKey) {
+    let bucket = room.spatialGrid.get(nextCell);
+    if (!bucket) {
+      bucket = new Set();
+      room.spatialGrid.set(nextCell, bucket);
+    }
+    bucket.add(viewer.viewerKey);
+    return;
+  }
+  const prevBucket = room.spatialGrid.get(viewer.cellKey);
+  if (prevBucket) {
+    prevBucket.delete(viewer.viewerKey);
+    if (prevBucket.size === 0) room.spatialGrid.delete(viewer.cellKey);
+  }
+  viewer.cellKey = nextCell;
+  let nextBucket = room.spatialGrid.get(nextCell);
+  if (!nextBucket) {
+    nextBucket = new Set();
+    room.spatialGrid.set(nextCell, nextBucket);
+  }
+  nextBucket.add(viewer.viewerKey);
+}
+
+function removeViewerFromSpatialGrid(room: RoomState, viewer: ServerViewer) {
+  const bucket = room.spatialGrid.get(viewer.cellKey);
+  if (bucket) {
+    bucket.delete(viewer.viewerKey);
+    if (bucket.size === 0) room.spatialGrid.delete(viewer.cellKey);
+  }
+}
+
+function createInitialRoomWorld(): SyncWorldState {
+  const starter = buildStarterParkLayout();
+  return {
+    parkName: 'Công Viên Giải Trí',
+    parkTicketPrice: 25,
+    weather: 'sunny',
+    timeOfDay: 10,
+    buildings: starter.buildings.map((b) => ({
+      uid: b.uid,
+      defId: b.defId,
+      x: b.x,
+      z: b.z,
+      rotation: b.rotation,
+      scale: b.scale,
+      primaryColor: b.primaryColor,
+      accentColor: b.accentColor,
+      materialFinish: b.materialFinish,
+      level: b.level,
+      ticketPrice: b.ticketPrice,
+      isOpen: b.isOpen,
+      queueCount: b.queueCount,
+    })),
+    paths: starter.paths,
+  };
+}
+
 function getOrCreateRoom(roomIdRaw: unknown): RoomState {
   const roomId = normalizeRoomId(roomIdRaw);
   let room = rooms.get(roomId);
@@ -292,8 +414,11 @@ function getOrCreateRoom(roomIdRaw: unknown): RoomState {
       hostToken: crypto.randomBytes(24).toString('hex'),
       hostSockets: new Set(),
       viewerSockets: new Map(),
+      socketAoi: new Map(),
       viewers: new Map(),
+      spatialGrid: new Map(),
       attractions: [],
+      world: createInitialRoomWorld(),
       customAvatars: [...(persistedAvatarsByRoom[roomId] || [])],
       parkTicketPrice: 25,
       config: {
@@ -301,7 +426,7 @@ function getOrCreateRoom(roomIdRaw: unknown): RoomState {
         diamondsToGameCoins: 50,
         diamondsToParkCash: 25,
         welcomeCoins: 100,
-        maxLiveViewers: 60,
+        maxLiveViewers: 500,
       },
       cosmeticPrices: { ...DEFAULT_COSMETIC_PRICES },
       recentEvents: [],
@@ -392,6 +517,146 @@ function broadcastToRoom(room: RoomState, payload: unknown) {
   }
 }
 
+function encodePeerEnterTuple(v: ServerViewer, now: number): PeerEnterTuple {
+  return [
+    v.viewerKey,
+    v.displayName,
+    v.gender === 'female' ? 1 : 0,
+    Math.max(0, AGE_GROUP_LIST.indexOf(v.ageGroup)),
+    v.shirtColor,
+    v.pantsColor,
+    v.hairColor,
+    v.skinColor ?? SKIN_TONE_PRESETS[1].color,
+    v.bodyBuild,
+    v.outfitStyle,
+    v.hasHat ? 1 : 0,
+    v.hatColor,
+    v.customAvatarUrl || '',
+    v.heldItem,
+    v.petSpecies,
+    Math.round(v.x * 100),
+    Math.round(v.z * 100),
+    Math.round(v.yaw * 100),
+    v.action,
+    v.wearableAccessories.join(','),
+    v.lastChatExpiresAt > now ? v.lastChatText : '',
+  ];
+}
+
+function emitMetaToAoiPeers(room: RoomState, subject: ServerViewer, now: number) {
+  const payload = JSON.stringify({
+    type: 'p:meta',
+    k: subject.viewerKey,
+    p: encodePeerEnterTuple(subject, now),
+  });
+  for (const [vWs, sockState] of room.socketAoi.entries()) {
+    if (vWs.readyState === WebSocket.OPEN && sockState.aoi.has(subject.viewerKey)) {
+      vWs.send(payload);
+    }
+  }
+}
+
+function collectActiveSocketViewerKeys(room: RoomState): Set<string> {
+  const active = new Set<string>();
+  for (const [vWs, vk] of room.viewerSockets.entries()) {
+    if (vWs.readyState === WebSocket.OPEN) active.add(vk);
+  }
+  return active;
+}
+
+function syncSingleSocketAoi(
+  room: RoomState,
+  vWs: WebSocket,
+  sockState: ViewerSocketAoiState,
+  activeKeys: Set<string>,
+  now: number,
+) {
+  if (vWs.readyState !== WebSocket.OPEN) return;
+  const self = room.viewers.get(sockState.viewerKey);
+  if (!self) return;
+
+  const cxBase = Math.floor(self.x / SPATIAL_CELL_SIZE) + 16;
+  const czBase = Math.floor(self.z / SPATIAL_CELL_SIZE) + 16;
+
+  const gatherInRadius = (radius: number): { v: ServerViewer; d2: number }[] => {
+    const out: { v: ServerViewer; d2: number }[] = [];
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let dz = -radius; dz <= radius; dz++) {
+        const key = (cxBase + dx) * 64 + (czBase + dz);
+        const bucket = room.spatialGrid.get(key);
+        if (!bucket) continue;
+        for (const peerKey of bucket) {
+          if (peerKey === self.viewerKey) continue;
+          const peer = room.viewers.get(peerKey);
+          if (!peer) continue;
+          const isOnline =
+            activeKeys.has(peerKey) ||
+            (peer.source === 'tiktok' && now - peer.lastSeenAt < 180_000) ||
+            now - peer.lastSeenAt < 8000;
+          if (!isOnline) continue;
+          const distX = peer.x - self.x;
+          const distZ = peer.z - self.z;
+          out.push({ v: peer, d2: distX * distX + distZ * distZ });
+        }
+      }
+    }
+    return out;
+  };
+
+  let candidates = gatherInRadius(1);
+  if (candidates.length < 12 && room.viewers.size <= 160) {
+    candidates = gatherInRadius(2);
+  }
+  candidates.sort((a, b) => a.d2 - b.d2);
+  if (candidates.length > MAX_AOI_PEERS) {
+    candidates.length = MAX_AOI_PEERS;
+  }
+
+  const nextVisible = new Set<string>();
+  const enters: PeerEnterTuple[] = [];
+  const updates: PeerUpdateTuple[] = [];
+  const leaves: string[] = [];
+
+  for (let i = 0; i < candidates.length; i++) {
+    const peer = candidates[i].v;
+    nextVisible.add(peer.viewerKey);
+    const prevSeq = sockState.aoi.get(peer.viewerKey);
+    if (prevSeq === undefined) {
+      enters.push(encodePeerEnterTuple(peer, now));
+      sockState.aoi.set(peer.viewerKey, peer.posSeq);
+    } else if (prevSeq !== peer.posSeq) {
+      updates.push([
+        peer.viewerKey,
+        Math.round(peer.x * 100),
+        Math.round(peer.z * 100),
+        Math.round(peer.yaw * 100),
+        peer.action,
+      ]);
+      sockState.aoi.set(peer.viewerKey, peer.posSeq);
+    }
+  }
+
+  for (const prevPeerKey of sockState.aoi.keys()) {
+    if (!nextVisible.has(prevPeerKey)) {
+      leaves.push(prevPeerKey);
+      sockState.aoi.delete(prevPeerKey);
+    }
+  }
+
+  const activeCount = activeKeys.size;
+  const countChanged = activeCount !== sockState.lastActiveCount;
+  if (enters.length === 0 && updates.length === 0 && leaves.length === 0 && !countChanged) {
+    return;
+  }
+  sockState.lastActiveCount = activeCount;
+  const packet: Record<string, unknown> = { type: 'p:sync' };
+  if (enters.length > 0) packet.e = enters;
+  if (updates.length > 0) packet.u = updates;
+  if (leaves.length > 0) packet.l = leaves;
+  if (countChanged) packet.activeCount = activeCount;
+  vWs.send(JSON.stringify(packet));
+}
+
 function pushRoomEvent(room: RoomState, item: Omit<LiveEventItem, 'id' | 'timestamp'>) {
   const ev: LiveEventItem = {
     ...item,
@@ -479,6 +744,8 @@ function upsertRoomViewer(
       }
     }
     if (oldestKey) {
+      const removed = room.viewers.get(oldestKey);
+      if (removed) removeViewerFromSpatialGrid(room, removed);
       room.viewers.delete(oldestKey);
       broadcastToHost(room, { type: 'viewer:remove', viewerKey: oldestKey });
     }
@@ -487,6 +754,8 @@ function upsertRoomViewer(
   const seed = hashSeed(viewerKey);
   const ageGroups: AgeGroup[] = ['child', 'teen', 'adult', 'senior'];
   const resolvedAvatar = resolveApprovedCustomAvatar(room, prefs?.customAvatarId);
+  const spawnX = ((seed % 41) - 20) * 0.14;
+  const spawnZ = 27 + ((seed >> 3) % 10) * 0.32;
   const createdViewer: ServerViewer = {
     viewerKey,
     displayName,
@@ -517,8 +786,18 @@ function upsertRoomViewer(
     source,
     joinedAt: now,
     lastSeenAt: now,
+    x: spawnX,
+    z: spawnZ,
+    yaw: Math.PI,
+    action: 'idle',
+    cellKey: computeCellKey(spawnX, spawnZ),
+    posSeq: 1,
+    hostPosDirty: false,
+    lastChatText: '',
+    lastChatExpiresAt: 0,
   };
   room.viewers.set(viewerKey, createdViewer);
+  updateViewerSpatialCell(room, createdViewer);
   return { viewer: createdViewer, created: true };
 }
 
@@ -780,6 +1059,12 @@ function processTikTokChat(room: RoomState, viewer: ServerViewer, rawComment: st
   // Normal chat -> speech bubble above 3D character head
   const chatDisplay = text.startsWith('!noi ') ? text.slice(5).trim() : text;
   if (!chatDisplay) return;
+  const now = Date.now();
+  viewer.lastChatText = chatDisplay;
+  viewer.lastChatExpiresAt = now + 6500;
+  viewer.action = 'talk';
+  viewer.posSeq += 1;
+  emitMetaToAoiPeers(room, viewer, now);
   broadcastToHost(room, {
     type: 'viewer:command',
     viewerKey: viewer.viewerKey,
@@ -1134,7 +1419,12 @@ async function startServer() {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 128 * 1024 });
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    maxPayload: 256 * 1024,
+    perMessageDeflate: false,
+  });
 
   wss.on('connection', (ws) => {
     let boundRoom: RoomState | null = null;
@@ -1153,9 +1443,7 @@ async function startServer() {
 
       if (type === 'host:register') {
         const room = getOrCreateRoom(msg.roomId);
-        // If no host is currently connected, rotate or issue fresh hostToken for this host session
         if (room.hostSockets.size === 0 && typeof msg.hostToken === 'string' && msg.hostToken.length >= 16) {
-          // Accept reconnect if token matches, otherwise issue current room token if vacant
           if (!safeTokenEquals(msg.hostToken, room.hostToken)) {
             room.hostToken = crypto.randomBytes(24).toString('hex');
           }
@@ -1207,11 +1495,20 @@ async function startServer() {
         });
         boundViewerKey = viewer.viewerKey;
         room.viewerSockets.set(ws, viewer.viewerKey);
+        const aoiState: ViewerSocketAoiState = {
+          viewerKey: viewer.viewerKey,
+          aoi: new Map(),
+          lastActiveCount: -1,
+        };
+        room.socketAoi.set(ws, aoiState);
+        updateViewerSpatialCell(room, viewer);
 
         sendWs(ws, {
           type: 'viewer:welcome',
           roomId: room.roomId,
           viewer: serializeViewer(viewer),
+          selfPos: { x: viewer.x, z: viewer.z, yaw: viewer.yaw, action: viewer.action },
+          world: room.world,
           attractions: room.attractions,
           parkTicketPrice: room.parkTicketPrice,
           config: room.config,
@@ -1220,13 +1517,14 @@ async function startServer() {
           customAvatars: room.customAvatars,
           hostOnline: room.hostSockets.size > 0,
         });
+        syncSingleSocketAoi(room, ws, aoiState, collectActiveSocketViewerKeys(room), Date.now());
         broadcastToHost(room, { type: 'viewer:upsert', viewer: serializeViewer(viewer) });
         if (created) {
           pushRoomEvent(room, {
             type: 'join',
             viewerKey: viewer.viewerKey,
             displayName: viewer.displayName,
-            message: 'Đã vào công viên qua link điều khiển Live!',
+            message: 'Đã vào công viên qua link tham quan Live!',
           });
         }
         return;
@@ -1234,7 +1532,7 @@ async function startServer() {
 
       if (!boundRoom) return;
 
-      // Host-only mutations
+      // Host-only mutations (strictly rejected for viewer sockets)
       if (role === 'host') {
         const token = typeof msg.hostToken === 'string' ? msg.hostToken : '';
         if (!safeTokenEquals(token, boundRoom.hostToken)) return;
@@ -1255,14 +1553,81 @@ async function startServer() {
             }));
           if (typeof msg.parkTicketPrice === 'number' && Number.isFinite(msg.parkTicketPrice)) {
             boundRoom.parkTicketPrice = Math.max(0, Math.min(500, Math.round(msg.parkTicketPrice)));
+            boundRoom.world.parkTicketPrice = boundRoom.parkTicketPrice;
           }
+
+          let worldUpdated = false;
+          if (msg.world && typeof msg.world === 'object') {
+            const w = msg.world as Record<string, unknown>;
+            const nextBuildingsRaw = Array.isArray(w.buildings) ? w.buildings.slice(0, 240) : null;
+            const nextPathsRaw = Array.isArray(w.paths) ? w.paths.slice(0, 800) : null;
+            const cleanBuildings: SyncWorldBuilding[] = nextBuildingsRaw
+              ? nextBuildingsRaw
+                  .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object' && typeof (b as Record<string, unknown>).uid === 'string' && typeof (b as Record<string, unknown>).defId === 'string'))
+                  .map((b) => ({
+                    uid: String(b.uid).slice(0, 64),
+                    defId: String(b.defId).slice(0, 48),
+                    x: Math.max(-84, Math.min(84, Math.round((Number(b.x) || 0) * 100) / 100)),
+                    z: Math.max(-84, Math.min(84, Math.round((Number(b.z) || 0) * 100) / 100)),
+                    rotation: Number.isFinite(Number(b.rotation)) ? Math.round(Number(b.rotation) * 1000) / 1000 : 0,
+                    scale: Math.max(0.5, Math.min(2.0, Number(b.scale) || 1)),
+                    primaryColor: typeof b.primaryColor === 'string' ? b.primaryColor.slice(0, 24) : '#3b82f6',
+                    accentColor: typeof b.accentColor === 'string' ? b.accentColor.slice(0, 24) : '#f59e0b',
+                    materialFinish: VALID_FINISHES.has(b.materialFinish as MaterialFinish)
+                      ? (b.materialFinish as MaterialFinish)
+                      : 'standard',
+                    level: Math.max(1, Math.min(5, Math.round(Number(b.level) || 1))),
+                    ticketPrice: Math.max(0, Math.min(5000, Math.round(Number(b.ticketPrice) || 0))),
+                    isOpen: Boolean(b.isOpen),
+                    queueCount: Math.max(0, Math.round(Number(b.queueCount) || 0)),
+                  }))
+              : boundRoom.world.buildings;
+
+            const cleanPaths: PathNode[] = nextPathsRaw
+              ? nextPathsRaw
+                  .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object' && typeof (p as Record<string, unknown>).key === 'string'))
+                  .map((p) => {
+                    const gx = Math.round(Number(p.gx) || 0);
+                    const gz = Math.round(Number(p.gz) || 0);
+                    const style = p.style === 'brick' || p.style === 'wood' ? p.style : 'stone';
+                    return {
+                      key: String(p.key).slice(0, 24),
+                      gx,
+                      gz,
+                      x: Number.isFinite(Number(p.x)) ? Number(p.x) : gx * 4,
+                      z: Number.isFinite(Number(p.z)) ? Number(p.z) : gz * 4,
+                      style,
+                    };
+                  })
+              : boundRoom.world.paths;
+
+            boundRoom.world = {
+              parkName: typeof w.parkName === 'string' ? sanitizeDisplayName(w.parkName, boundRoom.world.parkName) : boundRoom.world.parkName,
+              parkTicketPrice: boundRoom.parkTicketPrice,
+              weather: VALID_WEATHERS.has(w.weather as WeatherType) ? (w.weather as WeatherType) : boundRoom.world.weather,
+              timeOfDay: typeof w.timeOfDay === 'number' && Number.isFinite(w.timeOfDay)
+                ? ((w.timeOfDay % 24) + 24) % 24
+                : boundRoom.world.timeOfDay,
+              buildings: cleanBuildings,
+              paths: cleanPaths,
+            };
+            worldUpdated = true;
+          }
+
           const payload = JSON.stringify({
             type: 'park:attractions',
             attractions: boundRoom.attractions,
             parkTicketPrice: boundRoom.parkTicketPrice,
           });
+          const worldPayload = worldUpdated
+            ? JSON.stringify({ type: 'park:world', world: boundRoom.world })
+            : null;
+
           for (const vWs of boundRoom.viewerSockets.keys()) {
-            if (vWs.readyState === WebSocket.OPEN) vWs.send(payload);
+            if (vWs.readyState === WebSocket.OPEN) {
+              vWs.send(payload);
+              if (worldPayload) vWs.send(worldPayload);
+            }
           }
         } else if (type === 'host:config' && msg.config && typeof msg.config === 'object') {
           const c = msg.config as Partial<LiveRoomConfig>;
@@ -1279,7 +1644,7 @@ async function startServer() {
             boundRoom.config.welcomeCoins = Math.max(0, Math.min(5000, Math.round(c.welcomeCoins)));
           }
           if (typeof c.maxLiveViewers === 'number' && Number.isFinite(c.maxLiveViewers)) {
-            boundRoom.config.maxLiveViewers = Math.max(10, Math.min(120, Math.round(c.maxLiveViewers)));
+            boundRoom.config.maxLiveViewers = Math.max(10, Math.min(500, Math.round(c.maxLiveViewers)));
           }
           broadcastToRoom(boundRoom, { type: 'room:config', config: boundRoom.config });
         } else if (type === 'host:cosmetic_prices' && msg.cosmeticPrices && typeof msg.cosmeticPrices === 'object') {
@@ -1302,7 +1667,10 @@ async function startServer() {
           }
         } else if (type === 'host:kick_viewer') {
           const vk = typeof msg.viewerKey === 'string' ? normalizeViewerKey(msg.viewerKey) : '';
-          if (boundRoom.viewers.delete(vk)) {
+          const targetViewer = boundRoom.viewers.get(vk);
+          if (targetViewer) {
+            removeViewerFromSpatialGrid(boundRoom, targetViewer);
+            boundRoom.viewers.delete(vk);
             broadcastToHost(boundRoom, { type: 'viewer:remove', viewerKey: vk });
             for (const [vWs, key] of boundRoom.viewerSockets.entries()) {
               if (key === vk) {
@@ -1474,6 +1842,34 @@ async function startServer() {
           const serialized = serializeViewer(viewer);
           broadcastToHost(boundRoom, { type: 'viewer:upsert', viewer: serialized });
           sendViewerStateToSockets(boundRoom, viewer);
+          emitMetaToAoiPeers(boundRoom, viewer, Date.now());
+        } else if (type === 'viewer:pos') {
+          const rawX = Number(msg.x);
+          const rawZ = Number(msg.z);
+          const rawYaw = Number(msg.yaw);
+          if (!Number.isFinite(rawX) || !Number.isFinite(rawZ)) return;
+          const nextX = Math.max(-78, Math.min(78, Math.round(rawX * 100) / 100));
+          const nextZ = Math.max(-78, Math.min(56, Math.round(rawZ * 100) / 100));
+          let nextYaw = Number.isFinite(rawYaw) ? rawYaw : viewer.yaw;
+          while (nextYaw > Math.PI) nextYaw -= Math.PI * 2;
+          while (nextYaw < -Math.PI) nextYaw += Math.PI * 2;
+          const nextAction = VALID_ACTIONS.has(msg.action as CharacterAnimAction)
+            ? (msg.action as CharacterAnimAction)
+            : viewer.action;
+          const changed =
+            Math.abs(nextX - viewer.x) > 0.005 ||
+            Math.abs(nextZ - viewer.z) > 0.005 ||
+            Math.abs(nextYaw - viewer.yaw) > 0.01 ||
+            nextAction !== viewer.action;
+          if (changed) {
+            viewer.x = nextX;
+            viewer.z = nextZ;
+            viewer.yaw = nextYaw;
+            viewer.action = nextAction;
+            viewer.posSeq += 1;
+            viewer.hostPosDirty = true;
+            updateViewerSpatialCell(boundRoom, viewer);
+          }
         } else if (type === 'viewer:move') {
           const dx = Math.max(-1, Math.min(1, Number(msg.dx) || 0));
           const dz = Math.max(-1, Math.min(1, Number(msg.dz) || 0));
@@ -1512,17 +1908,48 @@ async function startServer() {
               'take_photo',
               'talk',
               'sit',
+              'lie',
+              'sleep',
               'run',
               'jump',
               'hold_item',
               'pickup',
             ]);
             const emote = allowed.has(String(msg.emote)) ? String(msg.emote) : 'celebrate';
-            const heldCycle: HeldItemType[] = ['none', 'ice_cream', 'drink', 'camera', 'gift_box'];
+            const heldCycle: HeldItemType[] = [
+              'none',
+              'ice_cream',
+              'drink',
+              'coffee',
+              'popcorn',
+              'food_tray',
+              'camera',
+              'gift_box',
+              'laser_gun',
+            ];
             if (emote === 'hold_item') {
               const cur = viewer.heldItem || 'none';
               viewer.heldItem = heldCycle[(heldCycle.indexOf(cur) + 1) % heldCycle.length];
+              viewer.action = viewer.heldItem === 'camera' ? 'take_photo' : 'talk';
+              viewer.posSeq += 1;
               sendViewerStateToSockets(boundRoom, viewer);
+              emitMetaToAoiPeers(boundRoom, viewer, Date.now());
+            } else {
+              const actionMap: Record<string, CharacterAnimAction> = {
+                laugh: 'laugh',
+                celebrate: 'celebrate',
+                take_photo: 'take_photo',
+                talk: 'talk',
+                sit: 'sit',
+                lie: 'lie',
+                sleep: 'sleep',
+                run: 'run',
+                jump: 'jump',
+                pickup: 'pickup',
+              };
+              viewer.action = actionMap[emote] ?? 'celebrate';
+              viewer.posSeq += 1;
+              viewer.hostPosDirty = true;
             }
             broadcastToHost(boundRoom, {
               type: 'viewer:command',
@@ -1545,17 +1972,21 @@ async function startServer() {
                     ? 'Đang cười sảng khoái!'
                     : emote === 'sit'
                       ? 'Đang ngồi nghỉ chân!'
-                      : emote === 'run'
-                        ? 'Đang tăng tốc chạy dạo công viên!'
-                        : emote === 'jump'
-                          ? 'Đang nhảy cẫng vui sướng!'
-                          : emote === 'hold_item'
-                            ? viewer.heldItem === 'none'
-                              ? 'Đã cất đồ vật trên tay!'
-                              : 'Đang cầm vật phẩm dạo công viên!'
-                            : emote === 'pickup'
-                              ? 'Đang cúi xuống lụm đồ trong công viên!'
-                              : 'Đang vẫy tay cổ vũ náo nhiệt!',
+                      : emote === 'lie'
+                        ? 'Đang nằm thư giãn!'
+                        : emote === 'sleep'
+                          ? 'Đang chợp mắt ngủ ngon!'
+                          : emote === 'run'
+                            ? 'Đang tăng tốc chạy dạo công viên!'
+                            : emote === 'jump'
+                              ? 'Đang nhảy cẫng vui sướng!'
+                              : emote === 'hold_item'
+                                ? viewer.heldItem === 'none'
+                                  ? 'Đã cất đồ vật trên tay!'
+                                  : 'Đang cầm vật phẩm dạo công viên!'
+                                : emote === 'pickup'
+                                  ? 'Đang cúi xuống lụm đồ trong công viên!'
+                                  : 'Đang vẫy tay cổ vũ náo nhiệt!',
             });
           }
         } else if (type === 'viewer:convert_gift') {
@@ -1579,9 +2010,44 @@ async function startServer() {
         boundRoom.hostSockets.delete(ws);
       } else if (role === 'viewer') {
         boundRoom.viewerSockets.delete(ws);
+        boundRoom.socketAoi.delete(ws);
       }
     });
   });
+
+  // High-frequency Spatial Grid + Area-of-Interest (AOI) 10 Hz delta sync for up to 500 concurrent /visit players
+  setInterval(() => {
+    const now = Date.now();
+    for (const room of rooms.values()) {
+      if (room.socketAoi.size === 0) continue;
+      const activeKeys = collectActiveSocketViewerKeys(room);
+      for (const [vWs, sockState] of room.socketAoi.entries()) {
+        syncSingleSocketAoi(room, vWs, sockState, activeKeys, now);
+      }
+    }
+  }, 100);
+
+  // Sync real /visit player positions back to Host scene at 5 Hz without spamming JSON
+  setInterval(() => {
+    for (const room of rooms.values()) {
+      if (room.hostSockets.size === 0) continue;
+      const updates: PeerUpdateTuple[] = [];
+      for (const v of room.viewers.values()) {
+        if (!v.hostPosDirty) continue;
+        v.hostPosDirty = false;
+        updates.push([
+          v.viewerKey,
+          Math.round(v.x * 100),
+          Math.round(v.z * 100),
+          Math.round(v.yaw * 100),
+          v.action,
+        ]);
+      }
+      if (updates.length > 0) {
+        broadcastToHost(room, { type: 'viewer:positions', updates });
+      }
+    }
+  }, 200);
 
   // Authoritative Watch-to-Earn loop: active viewers earn game money the longer they stay in the park
   setInterval(() => {

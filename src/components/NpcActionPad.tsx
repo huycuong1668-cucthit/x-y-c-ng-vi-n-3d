@@ -6,6 +6,8 @@ import { useParkStore } from '../store/useParkStore';
 interface VisitorActionClusterProps {
   onAction: (action: NpcActionKind) => void;
   isSitting?: boolean;
+  isLying?: boolean;
+  isSleeping?: boolean;
   isRunning?: boolean;
   isJumping?: boolean;
   isPickingUp?: boolean;
@@ -36,6 +38,55 @@ function SitIllustration() {
         strokeWidth="2.8"
         strokeLinecap="round"
       />
+    </svg>
+  );
+}
+
+function LieIllustration() {
+  return (
+    <svg viewBox="0 0 36 36" className="h-7 w-7" fill="none" aria-hidden="true">
+      {/* Lounger / Bench Bed */}
+      <rect x="4" y="22.5" width="28" height="3.2" rx="1.5" fill="#60a5fa" opacity="0.85" />
+      <rect x="7" y="25.5" width="2.8" height="5" rx="1.2" fill="#2563eb" />
+      <rect x="26" y="25.5" width="2.8" height="5" rx="1.2" fill="#2563eb" />
+      {/* Pillow */}
+      <rect x="5.5" y="18.5" width="6.5" height="3.8" rx="1.8" fill="#dbeafe" />
+      {/* Lying Person */}
+      <circle cx="9.2" cy="15.4" r="3" fill="#fde68a" />
+      <path
+        d="M12.5 19.2 L22.5 19.2 L29.5 20.4"
+        stroke="#e0f2fe"
+        strokeWidth="3.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M14.5 19.5 L19.5 16.5" stroke="#93c5fd" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function SleepIllustration() {
+  return (
+    <svg viewBox="0 0 36 36" className="h-7 w-7" fill="none" aria-hidden="true">
+      {/* Bed / Mat */}
+      <rect x="4" y="23.5" width="28" height="3.5" rx="1.6" fill="#818cf8" opacity="0.85" />
+      <rect x="6.5" y="26.5" width="2.5" height="4" rx="1.1" fill="#4f46e5" />
+      <rect x="27" y="26.5" width="2.5" height="4" rx="1.1" fill="#4f46e5" />
+      {/* Sleeping Person */}
+      <circle cx="9.5" cy="18.2" r="2.9" fill="#fde68a" />
+      <path
+        d="M12.2 21.2 Q19.5 18 28.5 21.2"
+        stroke="#c7d2fe"
+        strokeWidth="4.2"
+        strokeLinecap="round"
+      />
+      {/* Zzz + Crescent Moon */}
+      <path
+        d="M27.5 6.2 A4.2 4.2 0 1 0 31.5 11.4 A3.2 3.2 0 1 1 27.5 6.2 Z"
+        fill="#fde047"
+      />
+      <path d="M15.5 10.5 H19.2 L15.5 14 H19.2" stroke="#a5b4fc" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M21 7.2 H23.8 L21 9.8 H23.8" stroke="#c7d2fe" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -204,6 +255,8 @@ function PickupIllustration() {
 export const VisitorActionCluster: React.FC<VisitorActionClusterProps> = ({
   onAction,
   isSitting = false,
+  isLying = false,
+  isSleeping = false,
   isRunning = false,
   isJumping = false,
   isPickingUp = false,
@@ -223,7 +276,7 @@ export const VisitorActionCluster: React.FC<VisitorActionClusterProps> = ({
       <button
         type="button"
         onClick={() => onAction('sit')}
-        title="Ngồi"
+        title="Ngồi (+1 năng lượng/giây)"
         aria-label="Ngồi"
         className={`${btnBase} flex items-center justify-center border transition-transform active:scale-90 ${
           isSitting
@@ -278,10 +331,38 @@ export const VisitorActionCluster: React.FC<VisitorActionClusterProps> = ({
 
       <button
         type="button"
+        onClick={() => onAction('lie')}
+        title="Nằm nghỉ (+2 năng lượng/giây)"
+        aria-label="Nằm"
+        className={`${btnBase} flex items-center justify-center border transition-transform active:scale-90 ${
+          isLying
+            ? 'border-sky-400 bg-sky-500/25 shadow-[0_0_14px_rgba(56,189,248,0.38)]'
+            : 'border-white/12 bg-slate-900/90 hover:border-sky-400/50 hover:bg-slate-800/95'
+        }`}
+      >
+        <LieIllustration />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => onAction('sleep')}
+        title="Ngủ (+5 năng lượng/giây)"
+        aria-label="Ngủ"
+        className={`${btnBase} flex items-center justify-center border transition-transform active:scale-90 ${
+          isSleeping
+            ? 'border-indigo-400 bg-indigo-500/25 shadow-[0_0_14px_rgba(129,140,248,0.4)]'
+            : 'border-white/12 bg-slate-900/90 hover:border-indigo-400/50 hover:bg-slate-800/95'
+        }`}
+      >
+        <SleepIllustration />
+      </button>
+
+      <button
+        type="button"
         onClick={() => onAction('pickup')}
         title="Lụm đồ"
         aria-label="Lụm đồ"
-        className={`${btnBase} col-span-2 flex items-center justify-center border transition-transform active:scale-90 ${
+        className={`${btnBase} col-span-2 w-full flex items-center justify-center border transition-transform active:scale-90 ${
           isPickingUp
             ? 'border-violet-400 bg-violet-500/25 shadow-[0_0_14px_rgba(167,139,250,0.38)]'
             : 'border-white/12 bg-slate-900/90 hover:border-violet-400/50 hover:bg-slate-800/95'
@@ -330,6 +411,8 @@ export const NpcActionPad: React.FC<NpcActionPadProps> = ({ drawerOpen = false }
 
   const now = Date.now();
   const isSitting = (targetNpc.animTimer ?? 0) > 0 && targetNpc.animAction === 'sit';
+  const isLying = (targetNpc.animTimer ?? 0) > 0 && targetNpc.animAction === 'lie';
+  const isSleeping = (targetNpc.animTimer ?? 0) > 0 && targetNpc.animAction === 'sleep';
   const isRunning = Boolean(targetNpc.runUntil && targetNpc.runUntil > now);
   const isJumping = (targetNpc.animTimer ?? 0) > 0 && targetNpc.animAction === 'jump';
   const isPickingUp = (targetNpc.animTimer ?? 0) > 0 && targetNpc.animAction === 'pickup';
@@ -354,6 +437,8 @@ export const NpcActionPad: React.FC<NpcActionPadProps> = ({ drawerOpen = false }
       <VisitorActionCluster
         onAction={(action) => triggerNpcAction(targetNpc.id, action)}
         isSitting={isSitting}
+        isLying={isLying}
+        isSleeping={isSleeping}
         isRunning={isRunning}
         isJumping={isJumping}
         isPickingUp={isPickingUp}

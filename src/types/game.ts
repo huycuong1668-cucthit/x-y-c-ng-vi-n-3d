@@ -156,6 +156,8 @@ export interface StaffMember {
   speechText?: string;
   speechExpiresAt?: number;
   lastSpeechAt?: number;
+  animAction?: CharacterAnimAction;
+  animTimer?: number;
   waypoints?: [number, number][];
 }
 
@@ -294,8 +296,14 @@ export type CharacterAnimAction =
   | 'run'
   | 'idle'
   | 'talk'
+  | 'bow'
   | 'laugh'
   | 'sit'
+  | 'lie'
+  | 'sleep'
+  | 'exhausted'
+  | 'pain'
+  | 'faint'
   | 'eat'
   | 'take_photo'
   | 'queue'
@@ -317,7 +325,7 @@ export type HeldItemType =
   | 'popcorn'
   | 'laser_gun';
 
-export type NpcActionKind = 'sit' | 'run' | 'jump' | 'hold_item' | 'pickup';
+export type NpcActionKind = 'sit' | 'lie' | 'sleep' | 'run' | 'jump' | 'hold_item' | 'pickup';
 
 export type PetSpecies = 'corgi' | 'retriever' | 'poodle';
 
@@ -410,6 +418,99 @@ export interface TikTokLiveStatus {
   error?: string;
 }
 
+export interface SyncWorldBuilding {
+  uid: string;
+  defId: string;
+  x: number;
+  z: number;
+  rotation: number;
+  scale: number;
+  primaryColor: string;
+  accentColor: string;
+  materialFinish: MaterialFinish;
+  level: number;
+  ticketPrice: number;
+  isOpen: boolean;
+  queueCount: number;
+}
+
+export interface SyncWorldState {
+  parkName: string;
+  parkTicketPrice: number;
+  weather: WeatherType;
+  timeOfDay: number;
+  buildings: SyncWorldBuilding[];
+  paths: PathNode[];
+}
+
+export interface RemotePeerState {
+  viewerKey: string;
+  displayName: string;
+  gender: GenderType;
+  ageGroup: AgeGroup;
+  shirtColor: number;
+  pantsColor: number;
+  hairColor: number;
+  skinColor: number;
+  bodyBuild: BodyBuildType;
+  outfitStyle: OutfitStyle;
+  wearableAccessories: WearableAccessoryId[];
+  hasHat: boolean;
+  hatColor: number;
+  customAvatarUrl: string | null;
+  heldItem: HeldItemType;
+  petSpecies: PetChoice;
+  x: number;
+  z: number;
+  yaw: number;
+  action: CharacterAnimAction;
+  chatText?: string;
+  chatExpiresAt?: number;
+}
+
+/**
+ * Compact tuple sent when a peer enters client's Area of Interest (AOI):
+ * [viewerKey, displayName, genderCode(0=male,1=female), ageCode(0..3), shirtColor, pantsColor, hairColor, skinColor,
+ *  bodyBuild, outfitStyle, hasHat(0|1), hatColor, customAvatarUrl, heldItem, petSpecies, x100, z100, yaw100, action, wearableCsv, chatText]
+ */
+export type PeerEnterTuple = [
+  string,
+  string,
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+  BodyBuildType,
+  OutfitStyle,
+  number,
+  number,
+  string,
+  HeldItemType,
+  PetChoice,
+  number,
+  number,
+  number,
+  CharacterAnimAction,
+  string,
+  string,
+];
+
+/**
+ * Compact delta tuple sent at ~10 Hz when a peer inside AOI moves/rotates/changes action:
+ * [viewerKey, x100, z100, yaw100, action]
+ */
+export type PeerUpdateTuple = [string, number, number, number, CharacterAnimAction];
+
+export interface SpatialSyncPacket {
+  type: 'p:sync';
+  e?: PeerEnterTuple[];
+  u?: PeerUpdateTuple[];
+  l?: string[];
+  activeCount?: number;
+}
+
 export interface NpcVisitor {
   id: number;
   ageGroup: AgeGroup;
@@ -459,6 +560,10 @@ export interface NpcVisitor {
   thirst: number; // 0-100
   energy: number; // 0-100 (0 = exhausted)
   bladder: number; // 0-100
+  hygiene?: number; // 0-100 (0 = clean, 100 = needs wash/restroom)
+  isFainted?: boolean;
+  faintedReason?: 'energy' | 'living' | null;
+  isYieldingVehicle?: boolean;
   favoriteCategory: BuildingCategory;
   targetBuildingUid: string | null;
   recentBuildingUids?: string[];

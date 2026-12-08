@@ -19,7 +19,9 @@ import {
   Trash2,
   Upload,
   UserMinus,
+  UserPlus,
   Users,
+  EyeOff,
   X,
 } from 'lucide-react';
 import {
@@ -84,10 +86,17 @@ export const TikTokLiveModal: React.FC<TikTokLiveModalProps> = ({
   } = useTikTokLive();
 
   const npcs = useParkStore((s) => s.npcs);
+  const activePlayerNpcId = useParkStore((s) => s.activePlayerNpcId);
+  const isLiveRoomActive = useParkStore((s) => s.isLiveRoomActive);
+  const virtualGuestQuota = useParkStore((s) => s.virtualGuestQuota);
+  const setLiveRoomActive = useParkStore((s) => s.setLiveRoomActive);
+  const addVirtualGuests = useParkStore((s) => s.addVirtualGuests);
+  const setVirtualGuestQuota = useParkStore((s) => s.setVirtualGuestQuota);
   const setFollowTarget = useParkStore((s) => s.setFollowTarget);
   const selectNpcVisitor = useParkStore((s) => s.selectNpcVisitor);
 
   const [tab, setTab] = useState<StudioTab>('connect');
+  const [customVirtualAdd, setCustomVirtualAdd] = useState(5);
   const [tiktokInput, setTiktokInput] = useState(status.uniqueId || '');
   const [roomInput, setRoomInput] = useState(roomId);
   const [connectingBusy, setConnectingBusy] = useState(false);
@@ -464,6 +473,11 @@ export const TikTokLiveModal: React.FC<TikTokLiveModalProps> = ({
                       Phòng Live hiện tại: <span className="font-mono-num font-bold text-cyan-300">#{roomId}</span>
                       {' · '}Chế độ: <span className="text-slate-200">{qrQuickMode ? 'Vào thẳng 1 chạm' : 'Chọn nhân vật trước'}</span>
                     </div>
+                    {activeQrUrl && (
+                      <div className="truncate rounded-lg border border-white/10 bg-slate-950/75 px-2.5 py-1 font-mono-num text-[10px] text-cyan-300/90">
+                        {activeQrUrl}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -558,6 +572,106 @@ export const TikTokLiveModal: React.FC<TikTokLiveModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* 4. Host Live Mode Virtual Guest Controller */}
+              {(() => {
+                const virtualGuestCount = npcs.reduce(
+                  (acc, n) => acc + (!n.isLiveViewer && n.id !== activePlayerNpcId ? 1 : 0),
+                  0,
+                );
+                return (
+                  <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/[0.05] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                          <Users className="h-4 w-4" />
+                          4. Quản lý Khách tham quan ảo khi Live
+                        </h3>
+                        <p className="mt-0.5 text-[11px] text-slate-300">
+                          Khi bật Live, toàn bộ khách tham quan ảo sẽ ẩn đi để nhường chỗ cho người xem thật. Chủ phòng có thể chủ động gọi thêm khách ảo theo ý muốn.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLiveRoomActive(!isLiveRoomActive)}
+                        className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                          isLiveRoomActive
+                            ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+                            : 'bg-white/10 text-slate-200 hover:bg-white/15'
+                        }`}
+                      >
+                        {isLiveRoomActive ? 'Đang bật Live (Ẩn khách ảo)' : 'Bật chế độ Live'}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <div className="rounded-lg border border-white/10 bg-slate-950/70 px-3 py-1.5 font-mono-num text-slate-200">
+                        Khách ảo trong công viên: <span className="font-bold text-cyan-300">{virtualGuestCount}</span>
+                        {isLiveRoomActive && (
+                          <span className="ml-2 text-slate-400">(Hạn mức: {virtualGuestQuota})</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => addVirtualGuests(1)}
+                        className="flex items-center gap-1 rounded-xl bg-cyan-500/20 border border-cyan-400/35 px-3 py-1.5 font-semibold text-cyan-200 hover:bg-cyan-500/30"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        +1 khách
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addVirtualGuests(5)}
+                        className="flex items-center gap-1 rounded-xl bg-cyan-500/20 border border-cyan-400/35 px-3 py-1.5 font-semibold text-cyan-200 hover:bg-cyan-500/30"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        +5 khách
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addVirtualGuests(10)}
+                        className="flex items-center gap-1 rounded-xl bg-cyan-500/20 border border-cyan-400/35 px-3 py-1.5 font-semibold text-cyan-200 hover:bg-cyan-500/30"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        +10 khách
+                      </button>
+
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          max={50}
+                          value={customVirtualAdd}
+                          onChange={(e) =>
+                            setCustomVirtualAdd(Math.max(1, Math.min(50, Number(e.target.value) || 1)))
+                          }
+                          className="w-16 rounded-lg border border-white/15 bg-slate-950 px-2 py-1.5 text-center font-mono-num text-xs text-white"
+                          aria-label="Số lượng khách ảo muốn thêm"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => addVirtualGuests(customVirtualAdd)}
+                          className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-400"
+                        >
+                          Thêm khách
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isLiveRoomActive) setLiveRoomActive(true);
+                          setVirtualGuestQuota(0);
+                        }}
+                        className="flex items-center gap-1 rounded-xl border border-rose-400/35 bg-rose-500/15 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-500/25"
+                      >
+                        <EyeOff className="h-3.5 w-3.5" />
+                        Ẩn hết khách ảo
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
 

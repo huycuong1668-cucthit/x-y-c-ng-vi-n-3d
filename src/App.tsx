@@ -24,7 +24,7 @@ function isViewerModeUrl(): boolean {
   const mode = params.get('mode');
   if (params.get('viewer') === '1' || mode === 'viewer') return true;
   const p = window.location.pathname.toLowerCase();
-  return p === '/viewer' || p === '/live';
+  return p === '/visit' || p.startsWith('/visit/') || p === '/viewer' || p === '/live';
 }
 
 class AppErrorBoundary extends Component<

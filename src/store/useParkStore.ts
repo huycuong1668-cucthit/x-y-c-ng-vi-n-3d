@@ -36,6 +36,7 @@ import {
   ParkSnapshot,
   ParkTramUnit,
   PathNode,
+  PeerUpdateTuple,
   PetChoice,
   PetSpecies,
   PickpocketThief,
@@ -57,6 +58,7 @@ import {
   normalizeCosmeticPrices,
   OUTFIT_CATALOG,
 } from '../data/cosmetics';
+import { buildStarterParkLayout } from '../data/starterPark';
 import {
   BUILDING_MAP,
   GRID_SIZE,
@@ -194,42 +196,7 @@ function makePath(gx: number, gz: number, style: 'stone' | 'brick' | 'wood' = 's
 }
 
 function buildStarterPark() {
-  const buildings: PlacedBuilding[] = [
-    makeBuilding('main_gate', 0, 36, 0),
-    makeBuilding('parking_lot', 0, 46, 0),
-    makeBuilding('power_station', -32, 30, 0),
-    makeBuilding('water_tower', 32, 30, 0),
-    makeBuilding('carousel', -12, 14, 0),
-    makeBuilding('cafe', 10, 22, -Math.PI / 2),
-    makeBuilding('restroom', -10, 26, Math.PI / 2),
-    makeBuilding('fountain', 0, 12, 0),
-    makeBuilding('street_lamp', -4, 30, 0),
-    makeBuilding('street_lamp', 4, 30, 0),
-    makeBuilding('street_lamp', -4, 18, 0),
-    makeBuilding('street_lamp', 4, 18, 0),
-    makeBuilding('park_bench', -4, 10, Math.PI / 2),
-    makeBuilding('park_bench', 4, 10, -Math.PI / 2),
-    makeBuilding('flower_garden', -4, 24, 0),
-    makeBuilding('flower_garden', 4, 24, 0),
-    makeBuilding('park_tree', -20, 32, 0),
-    makeBuilding('park_tree', 20, 32, 0),
-    makeBuilding('park_tree', -22, 18, 0),
-    makeBuilding('park_tree', 22, 18, 0),
-  ];
-
-  const paths: PathNode[] = [];
-  // Central avenue from gate z=32 (gz=8) to plaza z=4 (gz=1)
-  for (let gz = 1; gz <= 8; gz++) {
-    paths.push(makePath(0, gz, 'stone'));
-  }
-  // Cross boulevard at z=12 (gz=3) and z=24 (gz=6)
-  for (let gx = -3; gx <= 3; gx++) {
-    if (gx !== 0) paths.push(makePath(gx, 3, 'brick'));
-  }
-  paths.push(makePath(-1, 6, 'stone'));
-  paths.push(makePath(1, 6, 'stone'));
-
-  return { buildings, paths };
+  return buildStarterParkLayout();
 }
 
 const SENIOR_HAIR_COLORS = [0xe2e8f0, 0xcbd5e1, 0x9ca3af, 0xd6d3d1];
@@ -320,6 +287,10 @@ function createNpcVisitor(id: number, overrides: Partial<NpcVisitor> = {}): NpcV
     thirst: Math.random() * 30,
     energy: isChild ? 85 + Math.random() * 15 : isSenior ? 68 + Math.random() * 20 : 75 + Math.random() * 25,
     bladder: Math.random() * 25,
+    hygiene: Math.random() * 20,
+    isFainted: false,
+    faintedReason: null,
+    isYieldingVehicle: false,
     favoriteCategory: isChild
       ? (['rides', 'entertainment'] as BuildingCategory[])[id % 2]
       : isSenior
@@ -541,6 +512,9 @@ export interface ParkState {
   selectedStaffId: string | null;
   selectedNpcId: number | null;
   activePlayerNpcId: number | null;
+  playerHandsFree: boolean;
+  isLiveRoomActive: boolean;
+  virtualGuestQuota: number;
   followTarget: FollowCharacterTarget | null;
   clipboardDefId: string | null;
   clipboardConfig: Partial<PlacedBuilding> | null;
@@ -650,6 +624,10 @@ export interface ParkState {
   setAllCosmeticPrices: (prices: Record<string, number>) => void;
   selectPlayerCustomAvatar: (avatar: CustomGlbAvatar | null) => boolean;
   applyPlayerMove: (dx: number, dz: number, run?: boolean) => void;
+  togglePlayerHandsFree: (force?: boolean) => void;
+  consumePlayerHeldItem: () => boolean;
+  goToNearestNeedVenue: (kind: 'food' | 'restroom' | 'rest') => boolean;
+  reviveFaintedPlayer: () => void;
   interactPlayerWithBuilding: (buildingUid: string) => boolean;
   exitPlayerActivity: () => void;
   sendPlayerChat: (text: string) => void;
@@ -684,9 +662,13 @@ export interface ParkState {
   tickSimulation: (dt: number) => void;
 
   // Live TikTok / Viewer Mode Integration
+  setLiveRoomActive: (active: boolean) => void;
+  addVirtualGuests: (count: number) => void;
+  setVirtualGuestQuota: (quota: number) => void;
   upsertLiveViewer: (profile: LiveViewerProfile) => NpcVisitor | null;
   removeLiveViewer: (viewerKey: string) => void;
   applyLiveViewerMove: (viewerKey: string, dx: number, dz: number, run?: boolean, durationMs?: number) => void;
+  syncLiveViewerPositions: (updates: PeerUpdateTuple[]) => void;
   applyLiveViewerCommand: (
     viewerKey: string,
     command: {
@@ -800,25 +782,29 @@ function createStarterTram(buildings: PlacedBuilding[], paths: PathNode[], index
   const stops = buildTramStops(buildings, paths);
   const start = stops[index % stops.length];
   const next = stops[(index + 1) % stops.length];
+  const wps = computeVehicleWaypoints(start[0], start[1], next[0], next[1], buildings, paths, 1.85);
+  const firstWp = wps.shift();
+  const tx = firstWp ? firstWp[0] : next[0];
+  const tz = firstWp ? firstWp[1] : next[1];
   return {
     id: uid('tram'),
     name: `Xe điện Tham Quan #${index + 1}`,
     x: start[0],
     z: start[1],
-    targetX: next[0],
-    targetZ: next[1],
-    heading: Math.atan2(next[0] - start[0], next[1] - start[1]),
+    targetX: tx,
+    targetZ: tz,
+    heading: Math.atan2(tx - start[0], tz - start[1]),
     wheelSpin: 0,
     state: 'cruising',
     stopTimer: 0,
     routeIdx: (index + 1) % stops.length,
     passengerIds: [],
-    waypoints: [],
+    waypoints: wps,
   };
 }
 
 function createParadeMembers(startX: number, startZ: number, heading: number): ParadeMarcherUnit[] {
-  // 1 Flag Commander + 6 Soldiers + 2 Trumpeters + 4 Drummers (13-person parade formation)
+  // Strictly 1 Flag Commander in front + 6 Soldiers behind (7 members total)
   const specs: { role: ParadeMarcherUnit['role']; color: number; accentColor: number }[] = [
     { role: 'commander_flag', color: 0x0b2239, accentColor: 0xfacc15 },
     { role: 'police_escort', color: 0x102a48, accentColor: 0xf8fafc },
@@ -827,12 +813,6 @@ function createParadeMembers(startX: number, startZ: number, heading: number): P
     { role: 'police_escort', color: 0x102a48, accentColor: 0xf8fafc },
     { role: 'police_escort', color: 0x102a48, accentColor: 0xf8fafc },
     { role: 'police_escort', color: 0x102a48, accentColor: 0xf8fafc },
-    { role: 'trumpeter', color: 0x102a48, accentColor: 0xfbbf24 },
-    { role: 'trumpeter', color: 0x102a48, accentColor: 0xfbbf24 },
-    { role: 'drummer', color: 0x102a48, accentColor: 0xdc2626 },
-    { role: 'drummer', color: 0x102a48, accentColor: 0xdc2626 },
-    { role: 'drummer', color: 0x102a48, accentColor: 0xdc2626 },
-    { role: 'drummer', color: 0x102a48, accentColor: 0xdc2626 },
   ];
   return specs.map((sp, idx) => ({
     id: `pm_${idx}`,
@@ -1037,11 +1017,9 @@ function buildInitialState(ignoreAutoBackup = false) {
   const savedSnap = !ignoreAutoBackup ? readAutoBackupSnapshot() : null;
   if (savedSnap) {
     const utils = computeUtilities(savedSnap.buildings);
-    const savedTime =
-      typeof savedSnap.timeOfDay === 'number' && Number.isFinite(savedSnap.timeOfDay)
-        ? savedSnap.timeOfDay
-        : 9.5;
+    const savedTime = getRealLocalTimeHours();
     liveTimeOfDay = savedTime;
+    lastRealDateKey = getRealDateKey();
     const restoredCount = Math.max(18, Math.min(90, Math.round((savedSnap.reputation ?? 55) * 0.72)));
     const loadedNpcs: NpcVisitor[] = [];
     let nid = 200;
@@ -1076,6 +1054,9 @@ function buildInitialState(ignoreAutoBackup = false) {
       selectedStaffId: null,
       selectedNpcId: null,
       activePlayerNpcId: null as number | null,
+      playerHandsFree: true,
+      isLiveRoomActive: false,
+      virtualGuestQuota: 0,
       followTarget: null as FollowCharacterTarget | null,
       clipboardDefId: null,
       clipboardConfig: null,
@@ -1318,6 +1299,10 @@ function buildInitialState(ignoreAutoBackup = false) {
     },
   ];
 
+  const realTimeNow = getRealLocalTimeHours();
+  liveTimeOfDay = realTimeNow;
+  lastRealDateKey = getRealDateKey();
+
   return {
     parkName: 'Wonderland Empire',
     money: 18500,
@@ -1326,7 +1311,7 @@ function buildInitialState(ignoreAutoBackup = false) {
     reputation: 52,
     satisfaction: 78,
     day: 2,
-    timeOfDay: 9.5,
+    timeOfDay: realTimeNow,
     gameSpeed: 1 as const,
     weather: 'sunny' as WeatherType,
     autoWeather: true,
@@ -1339,6 +1324,9 @@ function buildInitialState(ignoreAutoBackup = false) {
     selectedStaffId: null,
     selectedNpcId: null,
     activePlayerNpcId: null as number | null,
+    playerHandsFree: true,
+    isLiveRoomActive: false,
+    virtualGuestQuota: 0,
     followTarget: null as FollowCharacterTarget | null,
     clipboardDefId: null,
     clipboardConfig: null,
@@ -1399,6 +1387,21 @@ function buildInitialState(ignoreAutoBackup = false) {
   };
 }
 
+function getRealLocalTimeHours(): number {
+  const now = new Date();
+  return (
+    now.getHours() +
+    now.getMinutes() / 60 +
+    now.getSeconds() / 3600 +
+    now.getMilliseconds() / 3600000
+  );
+}
+
+function getRealDateKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 let simAccumulator = 0;
 let uiTimeCommitAcc = 0;
 let playerStayEarnAcc = 0;
@@ -1409,7 +1412,8 @@ let paradeAutoTimer = 5.0;
 let lastParadeDayMark = '';
 let paradeModeCycle = 0;
 let lastFireworkNightDay = -1;
-let liveTimeOfDay = 9.5;
+let liveTimeOfDay = getRealLocalTimeHours();
+let lastRealDateKey = getRealDateKey();
 let eventCooldown = 42;
 let fireEventCooldown = 260;
 let lastRandomEventKind: 'pickpocket' | 'fire' = 'fire';
@@ -1427,6 +1431,12 @@ function scheduleAutoBackup(getState: () => ParkState) {
 
 export function getLiveTimeOfDay(): number {
   return liveTimeOfDay;
+}
+
+export function getNpcLivingNeedsPercent(npc: Pick<NpcVisitor, 'hunger' | 'thirst' | 'bladder' | 'hygiene'>): number {
+  const hygiene = npc.hygiene ?? npc.bladder;
+  const drain = npc.hunger * 0.35 + npc.thirst * 0.35 + ((npc.bladder + hygiene) * 0.5) * 0.3;
+  return Math.max(0, Math.min(100, Math.round(100 - drain)));
 }
 
 // Oriented Rectangle helpers for exact rotated footprint checks
@@ -2044,7 +2054,7 @@ function isPointBlockedForVehicle(
   wx: number,
   wz: number,
   buildings: PlacedBuilding[],
-  margin = 1.65,
+  margin = 1.85,
 ): boolean {
   if (wx < -78 || wx > 78 || wz < -78 || wz > 56) return true;
   for (let i = 0; i < buildings.length; i++) {
@@ -2074,17 +2084,75 @@ function isPointBlockedForVehicle(
   return false;
 }
 
+function resolveVehicleBuildingPush(
+  unit: { x: number; z: number },
+  buildings: PlacedBuilding[],
+  margin = 1.85,
+): boolean {
+  let pushed = false;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (b.defId === 'pathway' || PARKING_BUILDING_IDS.has(b.defId)) continue;
+      const def = BUILDING_MAP.get(b.defId);
+      if (!def) continue;
+      const dx = unit.x - b.x;
+      const dz = unit.z - b.z;
+      const cosR = Math.cos(-b.rotation);
+      const sinR = Math.sin(-b.rotation);
+      const lx = dx * cosR - dz * sinR;
+      const lz = dx * sinR + dz * cosR;
+      const hw = (def.size[0] * b.scale) * 0.5 + margin;
+      const hd = (def.size[1] * b.scale) * 0.5 + margin;
+      if (b.defId === 'main_gate') {
+        if (Math.abs(lz) < hd && Math.abs(lx) < hw && Math.abs(lx) > 2.1) {
+          const pushSign = lx >= 0 ? 1 : -1;
+          const penX = hw - Math.abs(lx);
+          const penZ = hd - Math.abs(lz);
+          let nlx = lx;
+          let nlz = lz;
+          if (penX < penZ) nlx = pushSign * (hw + 0.15);
+          else nlz = (lz >= 0 ? 1 : -1) * (hd + 0.15);
+          const invCos = Math.cos(b.rotation);
+          const invSin = Math.sin(b.rotation);
+          unit.x = b.x + nlx * invCos - nlz * invSin;
+          unit.z = b.z + nlx * invSin + nlz * invCos;
+          pushed = true;
+        }
+        continue;
+      }
+      if (Math.abs(lx) < hw && Math.abs(lz) < hd) {
+        const penX = hw - Math.abs(lx);
+        const penZ = hd - Math.abs(lz);
+        let nlx = lx;
+        let nlz = lz;
+        if (penX <= penZ) {
+          nlx = (lx >= 0 ? 1 : -1) * (hw + 0.15);
+        } else {
+          nlz = (lz >= 0 ? 1 : -1) * (hd + 0.15);
+        }
+        const invCos = Math.cos(b.rotation);
+        const invSin = Math.sin(b.rotation);
+        unit.x = b.x + nlx * invCos - nlz * invSin;
+        unit.z = b.z + nlx * invSin + nlz * invCos;
+        pushed = true;
+      }
+    }
+  }
+  return pushed;
+}
+
 function hasClearVehicleSegment(
   x1: number,
   z1: number,
   x2: number,
   z2: number,
   buildings: PlacedBuilding[],
-  margin = 1.55,
+  margin = 1.75,
 ): boolean {
   const dist = Math.hypot(x2 - x1, z2 - z1);
   if (dist < 0.1) return !isPointBlockedForVehicle(x2, z2, buildings, margin);
-  const steps = Math.max(2, Math.ceil(dist / 1.05));
+  const steps = Math.max(2, Math.ceil(dist / 0.85));
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     if (isPointBlockedForVehicle(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t, buildings, margin)) {
@@ -2101,9 +2169,10 @@ function computeVehicleWaypoints(
   goalZ: number,
   buildings: PlacedBuilding[],
   paths: PathNode[],
-  margin = 1.65,
+  margin = 1.85,
 ): [number, number][] {
-  if (hasClearVehicleSegment(startX, startZ, goalX, goalZ, buildings, margin)) {
+  const effMargin = margin >= 1.0 ? Math.max(1.85, margin) : margin;
+  if (hasClearVehicleSegment(startX, startZ, goalX, goalZ, buildings, effMargin)) {
     return [[goalX, goalZ]];
   }
 
@@ -2120,14 +2189,14 @@ function computeVehicleWaypoints(
     const key = `${gx},${gz}`;
     const cached = cellCache.get(key);
     if (cached !== undefined) return cached;
-    const blocked = isPointBlockedForVehicle(gx * STEP, gz * STEP, buildings, margin);
+    const blocked = isPointBlockedForVehicle(gx * STEP, gz * STEP, buildings, effMargin);
     cellCache.set(key, blocked);
     return blocked;
   };
 
   const findNearestClearCell = (gx0: number, gz0: number): [number, number] => {
     if (!isCellBlocked(gx0, gz0)) return [gx0, gz0];
-    for (let r = 1; r <= 7; r++) {
+    for (let r = 1; r <= 9; r++) {
       for (let dx = -r; dx <= r; dx++) {
         for (let dz = -r; dz <= r; dz++) {
           if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
@@ -2173,8 +2242,10 @@ function computeVehicleWaypoints(
   ];
 
   let found = false;
+  let bestVisitedKey = startKey;
+  let bestVisitedHeur = heur(sGx, sGz);
   let expansions = 0;
-  while (open.length > 0 && expansions < 2400) {
+  while (open.length > 0 && expansions < 5000) {
     expansions++;
     let bestIdx = 0;
     let bestF = fScore.get(open[0]) ?? Infinity;
@@ -2188,10 +2259,16 @@ function computeVehicleWaypoints(
     const curKey = open.splice(bestIdx, 1)[0];
     if (curKey === endKey) {
       found = true;
+      bestVisitedKey = curKey;
       break;
     }
     closed.add(curKey);
     const [cx, cz] = coordByKey.get(curKey)!;
+    const hCur = heur(cx, cz);
+    if (hCur < bestVisitedHeur) {
+      bestVisitedHeur = hCur;
+      bestVisitedKey = curKey;
+    }
     const curG = gScore.get(curKey) ?? 0;
 
     for (const [dx, dz, stepCost] of dirs) {
@@ -2203,7 +2280,7 @@ function computeVehicleWaypoints(
         if (isCellBlocked(cx + dx, cz) || isCellBlocked(cx, cz + dz)) continue;
       }
       const onPathTile = pathSet.has(`${Math.round((nx * STEP) / GRID_SIZE)},${Math.round((nz * STEP) / GRID_SIZE)}`);
-      const tentativeG = curG + stepCost * (onPathTile ? 0.82 : 1.0);
+      const tentativeG = curG + stepCost * (onPathTile ? 0.45 : 1.35);
       if (tentativeG < (gScore.get(nk) ?? Infinity)) {
         coordByKey.set(nk, [nx, nz]);
         parent.set(nk, curKey);
@@ -2214,17 +2291,18 @@ function computeVehicleWaypoints(
     }
   }
 
-  if (!found) return [];
+  const targetTraceKey = found ? endKey : bestVisitedKey;
+  if (targetTraceKey === startKey && !found) return [];
 
   const raw: [number, number][] = [];
-  let trace: string | null = endKey;
+  let trace: string | null = targetTraceKey;
   while (trace) {
     const pt = coordByKey.get(trace);
     if (pt) raw.push([pt[0] * STEP, pt[1] * STEP]);
     trace = parent.get(trace) ?? null;
   }
   raw.reverse();
-  if (!isPointBlockedForVehicle(goalX, goalZ, buildings, margin * 0.85)) {
+  if (found && !isPointBlockedForVehicle(goalX, goalZ, buildings, effMargin * 0.9)) {
     raw.push([goalX, goalZ]);
   }
 
@@ -2236,7 +2314,7 @@ function computeVehicleWaypoints(
   while (idx < raw.length) {
     let farthest = idx;
     for (let look = raw.length - 1; look > idx; look--) {
-      if (hasClearVehicleSegment(anchorX, anchorZ, raw[look][0], raw[look][1], buildings, margin * 0.94)) {
+      if (hasClearVehicleSegment(anchorX, anchorZ, raw[look][0], raw[look][1], buildings, effMargin * 0.95)) {
         farthest = look;
         break;
       }
@@ -2339,102 +2417,30 @@ export function isLodgingBuilding(defId: string): boolean {
 }
 
 export function getDefaultOperatingHours(
-  defId: string,
-  def?: BuildingDefinition,
+  _defId: string,
+  _def?: BuildingDefinition,
 ): { openHour: number; closeHour: number } {
-  const d = def ?? BUILDING_MAP.get(defId);
-  if (d?.defaultOpenHour !== undefined && d?.defaultCloseHour !== undefined) {
-    return { openHour: d.defaultOpenHour, closeHour: d.defaultCloseHour };
-  }
-  switch (defId) {
-    case 'cinema_4d':
-      return { openHour: 9, closeHour: 2 };
-    case 'music_stage':
-      return { openHour: 16, closeHour: 2 };
-    case 'arcade_hall':
-      return { openHour: 9, closeHour: 2 };
-    case 'vr_dome':
-      return { openHour: 9, closeHour: 1 };
-    case 'haunted_house':
-      return { openHour: 14, closeHour: 2 };
-    case 'ferris_wheel':
-      return { openHour: 9, closeHour: 23 };
-    case 'restaurant':
-    case 'cafe':
-    case 'ice_cream_stand':
-    case 'souvenir_shop':
-      return { openHour: 7, closeHour: 1 };
-    case 'firework_plaza':
-      return { openHour: 18, closeHour: 2 };
-    case 'park_hotel':
-    case 'park_motel':
-    case 'restroom':
-    case 'first_aid':
-    case 'ticket_booth':
-    case 'main_gate':
-    case 'parking_lot':
-    case 'parking_honda':
-    case 'parking_moto':
-    case 'parking_bus':
-    case 'parking_tour_bus':
-    case 'power_station':
-    case 'water_tower':
-    case 'solar_hub':
-    case 'park_bench':
-    case 'gazebo_pavilion':
-    case 'fountain':
-    case 'flower_garden':
-    case 'flower_garden_rose':
-    case 'flower_garden_tulip':
-    case 'flower_garden_lavender':
-    case 'lake_pond':
-    case 'park_statue':
-    case 'flower_arch':
-    case 'street_lamp':
-      return { openHour: 0, closeHour: 24 };
-    default:
-      return { openHour: 8, closeHour: 22 };
-  }
+  return { openHour: 0, closeHour: 24 };
 }
 
 export function getBuildingOperatingHours(
-  b: PlacedBuilding,
-  def?: BuildingDefinition,
+  _b: PlacedBuilding,
+  _def?: BuildingDefinition,
 ): { openHour: number; closeHour: number } {
-  const fallback = getDefaultOperatingHours(b.defId, def);
-  const openHour =
-    b.openHour !== undefined && Number.isFinite(b.openHour)
-      ? Math.max(0, Math.min(23, Math.floor(b.openHour)))
-      : fallback.openHour;
-  const closeHour =
-    b.closeHour !== undefined && Number.isFinite(b.closeHour)
-      ? Math.max(0, Math.min(24, Math.floor(b.closeHour)))
-      : fallback.closeHour;
-  return { openHour, closeHour };
+  return { openHour: 0, closeHour: 24 };
 }
 
-export function isWithinOperatingHours(hour: number, openHour: number, closeHour: number): boolean {
-  const h = ((hour % 24) + 24) % 24;
-  const open = Math.max(0, Math.min(23, Math.floor(openHour)));
-  const close = Math.max(0, Math.min(24, Math.floor(closeHour)));
-  if ((open === 0 && close === 24) || open === close) return true;
-  if (close > open) {
-    return h >= open && h < close;
-  }
-  return h >= open || h < close;
+export function isWithinOperatingHours(_hour: number, _openHour: number, _closeHour: number): boolean {
+  return true;
 }
 
 export function isBuildingOperatingNow(
-  b: PlacedBuilding,
-  hour: number,
+  _b: PlacedBuilding,
+  _hour: number,
   def?: BuildingDefinition,
 ): boolean {
-  const d = def ?? BUILDING_MAP.get(b.defId);
-  if (!d) return false;
-  if (d.category === 'infrastructure' && d.id !== 'monorail_station') return true;
-  if (d.category === 'decor' && d.id !== 'firework_plaza') return true;
-  const { openHour, closeHour } = getBuildingOperatingHours(b, d);
-  return isWithinOperatingHours(hour, openHour, closeHour);
+  const d = def ?? BUILDING_MAP.get(_b.defId);
+  return Boolean(d);
 }
 
 export function formatOperatingWindow(openHour: number, closeHour: number): string {
@@ -3194,7 +3200,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
         state.pushNotification('Đổi đội hình diễu binh', `Đoàn cảnh sát chuyển sang chế độ ${modeLabels[modeOverride]}.`, 'info', state.parade.x, state.parade.z);
         return true;
       }
-      state.pushNotification('Đoàn diễu binh đang diễn ra', 'Đoàn 1 người cầm cờ + 6 chiến sĩ + 2 kèn + 4 trống đang diễu hành trên đại lộ lớn!', 'info', state.parade.x, state.parade.z);
+      state.pushNotification('Đoàn diễu binh đang diễn ra', 'Đoàn 1 người cầm cờ + 6 chiến sĩ đang diễu hành trên đại lộ lớn!', 'info', state.parade.x, state.parade.z);
       return false;
     }
     const chosenMode = modeOverride ?? PARADE_MODES[paradeModeCycle % PARADE_MODES.length];
@@ -3235,7 +3241,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
           : 'Đi bộ quân phục';
     state.pushNotification(
       'Đoàn diễu binh cảnh sát khởi hành!',
-      `Đội hình 1 người cầm cờ Việt Nam + 6 chiến sĩ + 2 kèn + 4 trống (${modeDesc}) đang diễu hành khắp các tuyến đường công viên.`,
+      `Đội hình 1 người cầm cờ Việt Nam + 6 chiến sĩ (${modeDesc}) đang diễu hành khắp các tuyến đường công viên.`,
       'success',
       startX,
       startZ,
@@ -3392,12 +3398,13 @@ export const useParkStore = create<ParkState>((set, get) => ({
     if (state.gameSpeed === 0) return;
     const scaledDt = Math.min(dt, 0.1) * state.gameSpeed;
 
-    // 1. Advance time of day smoothly (2x slower cycle = double real-time day length)
-    let nextTime = liveTimeOfDay + scaledDt * 0.225;
+    // 1. Synchronize day/night cycle with the user's real local timezone clock (24/7 operation)
+    const nextTime = getRealLocalTimeHours();
+    const realDateKey = getRealDateKey();
     let nextDay = state.day;
     let rolledDay = false;
-    if (nextTime >= 24) {
-      nextTime -= 24;
+    if (realDateKey !== lastRealDateKey) {
+      lastRealDateKey = realDateKey;
       nextDay += 1;
       rolledDay = true;
     }
@@ -3409,7 +3416,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
       playerStayEarnAcc = 0;
     }
 
-    const isLateNightCurfew = nextTime >= 22.5 || nextTime < 5.5;
+    const isLateNightCurfew = false;
     const isLodgingCheckInWindow = nextTime >= 20.5 || nextTime < 5.5;
 
     // Fireworks Show Event-Only Timer & Scheduled Evening Event (~20:30 when firework_plaza exists)
@@ -3616,6 +3623,51 @@ export const useParkStore = create<ParkState>((set, get) => ({
       .reduce((acc, s) => acc + s.efficiency, 0);
 
     const nowRealMs = Date.now();
+
+    const triggerStaffCourtesy = (
+      guest: NpcVisitor,
+      building: PlacedBuilding | null | undefined,
+      kind: 'welcome' | 'thankyou',
+    ) => {
+      if (!building) return;
+      const gx = guest.x;
+      const gz = guest.z;
+      let chosenStaff: StaffMember | null = null;
+      let bestDist = 11.5;
+      for (let si = 0; si < state.staff.length; si++) {
+        const sm = state.staff[si];
+        if (
+          sm.assignedBuildingUid !== building.uid &&
+          sm.role !== 'ticket_seller' &&
+          sm.role !== 'restaurant_staff' &&
+          sm.role !== 'promoter'
+        ) {
+          continue;
+        }
+        const d = Math.hypot((sm.x ?? building.x) - building.x, (sm.z ?? building.z) - building.z);
+        if (sm.assignedBuildingUid === building.uid) {
+          chosenStaff = sm;
+          break;
+        }
+        if (d < bestDist) {
+          bestDist = d;
+          chosenStaff = sm;
+        }
+      }
+      if (!chosenStaff) return;
+      const guestLabel = guest.displayName?.trim() || `Khách #${guest.id}`;
+      chosenStaff.heading = Math.atan2(gx - (chosenStaff.x ?? gx), gz - (chosenStaff.z ?? gz));
+      chosenStaff.animAction = 'bow';
+      chosenStaff.animTimer = 2.1;
+      chosenStaff.lastSpeechAt = nowRealMs;
+      chosenStaff.speechExpiresAt = nowRealMs + 4500;
+      chosenStaff.speechText =
+        kind === 'welcome'
+          ? `Chào mừng, ${guestLabel}!`
+          : `Cám ơn, ${guestLabel} đã ghé tham quan!`;
+      eventsDirty = true;
+    };
+
     for (let i = 0; i < npcs.length; i++) {
       const npc = npcs[i];
       if (npc.ridingTramId) {
@@ -3624,6 +3676,34 @@ export const useParkStore = create<ParkState>((set, get) => ({
         npc.stateTimer = Math.max(0, npc.stateTimer - scaledDt);
         npc.walkPhase += scaledDt * 1.4;
         npc.hasUmbrella = false;
+        npc.isYieldingVehicle = false;
+        continue;
+      }
+
+      const isActivePlayer = npc.id === state.activePlayerNpcId;
+      if (isActivePlayer && npc.isFainted) {
+        npc.manualMoveDir = null;
+        npc.waypoints = undefined;
+        npc.state = 'resting';
+        npc.animAction = 'faint';
+        npc.animTimer = 2.0;
+        npc.hasUmbrella = false;
+        npc.isYieldingVehicle = false;
+        // Gentle automatic recovery aid so fainted player never stays permanently soft-locked
+        npc.energy = Math.min(100, npc.energy + scaledDt * 3.8);
+        npc.hunger = Math.max(0, npc.hunger - scaledDt * 1.4);
+        npc.thirst = Math.max(0, npc.thirst - scaledDt * 1.6);
+        npc.bladder = Math.max(0, npc.bladder - scaledDt * 1.4);
+        npc.hygiene = Math.max(0, (npc.hygiene ?? 15) - scaledDt * 1.4);
+        if (npc.energy >= 28 && getNpcLivingNeedsPercent(npc) >= 28) {
+          npc.isFainted = false;
+          npc.faintedReason = null;
+          npc.state = 'walking';
+          npc.animAction = 'idle';
+          npc.animTimer = 0.8;
+          npc.lastChatText = 'Đã hồi sức!';
+          npc.lastChatExpiresAt = nowRealMs + 3500;
+        }
         continue;
       }
 
@@ -3644,7 +3724,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
               if (rm !== -1) qArr.splice(rm, 1);
             }
           }
-          if (npc.animAction === 'sit' || npc.animAction === 'pickup') {
+          if (npc.animAction === 'sit' || npc.animAction === 'lie' || npc.animAction === 'sleep' || npc.animAction === 'pickup') {
             npc.animTimer = 0;
           }
           const fastRun = Boolean(md.run || isRunOverride);
@@ -3655,9 +3735,11 @@ export const useParkStore = create<ParkState>((set, get) => ({
           npc.targetBuildingUid = null;
           npc.waypoints = undefined;
           npc.seatIndex = undefined;
+          npc.isYieldingVehicle = false;
           const nx = md.dx / mag;
           const nz = md.dz / mag;
-          const moveSpd = Math.max(2.6, npc.speed) * (fastRun ? 1.65 : 1.18);
+          const fatigueFactor = isActivePlayer && npc.energy < 25 ? 0.78 : 1;
+          const moveSpd = Math.max(2.6, npc.speed) * (fastRun ? 1.65 : 1.18) * fatigueFactor;
           npc.x = Math.max(-72, Math.min(72, npc.x + nx * moveSpd * scaledDt));
           npc.z = Math.max(-72, Math.min(34, npc.z + nz * moveSpd * scaledDt));
           npc.targetX = npc.x;
@@ -3666,6 +3748,9 @@ export const useParkStore = create<ParkState>((set, get) => ({
           npc.walkPhase += scaledDt * (fastRun ? 12.2 : 9.2);
           npc.animAction = fastRun ? 'run' : 'walk';
           npc.hasUmbrella = state.weather === 'rain';
+          if (isActivePlayer) {
+            npc.energy = Math.max(0, npc.energy - (fastRun ? 0.75 : 0.28) * scaledDt);
+          }
           resolveCharacterBuildingCollision(npc, null);
           continue;
         }
@@ -3673,12 +3758,63 @@ export const useParkStore = create<ParkState>((set, get) => ({
         npc.manualMoveDir = null;
       }
 
-      const isActivePlayer = npc.id === state.activePlayerNpcId;
-      const isActionFrozen = (npc.animTimer ?? 0) > 0 && (npc.animAction === 'sit' || npc.animAction === 'pickup');
+      const isRestingPosture =
+        (npc.animTimer ?? 0) > 0 &&
+        (npc.animAction === 'sit' || npc.animAction === 'lie' || npc.animAction === 'sleep');
+      const isActionFrozen =
+        (npc.animTimer ?? 0) > 0 &&
+        (npc.animAction === 'sit' || npc.animAction === 'lie' || npc.animAction === 'sleep' || npc.animAction === 'pickup');
       const playerShouldStandIdle =
         isActivePlayer && npc.state === 'walking' && !npc.targetBuildingUid && Math.hypot(npc.targetX - npc.x, npc.targetZ - npc.z) <= 0.65;
+
+      // Active player resting energy replenishment (+1 sit, +2 lie, +5 sleep per sec)
+      if (isActivePlayer && (isRestingPosture || npc.state === 'resting')) {
+        const rate = npc.animAction === 'sleep' ? 5.0 : npc.animAction === 'lie' ? 2.0 : 1.0;
+        npc.energy = Math.min(100, npc.energy + rate * scaledDt);
+      }
+
+      // Hands-free vehicle & parade yielding for the active player
+      npc.isYieldingVehicle = false;
+      let yieldedThisTick = false;
+      if (isActivePlayer && state.playerHandsFree && !isActionFrozen && npc.state === 'walking') {
+        const checkApproachYield = (vx: number, vz: number, vHeading: number, radius: number) => {
+          const d = Math.hypot(npc.x - vx, npc.z - vz);
+          if (d > radius) return false;
+          const vFwdX = Math.sin(vHeading);
+          const vFwdZ = Math.cos(vHeading);
+          const toPlayerX = npc.x - vx;
+          const toPlayerZ = npc.z - vz;
+          const along = toPlayerX * vFwdX + toPlayerZ * vFwdZ;
+          if (along < -2.0 || along > radius) return false;
+          const sideSign = toPlayerX * vFwdZ - toPlayerZ * vFwdX >= 0 ? 1 : -1;
+          npc.x += vFwdZ * sideSign * 2.1 * scaledDt;
+          npc.z -= vFwdX * sideSign * 2.1 * scaledDt;
+          npc.heading = Math.atan2(vx - npc.x, vz - npc.z);
+          resolveCharacterBuildingCollision(npc, null);
+          return true;
+        };
+
+        for (let ti = 0; ti < state.trams.length && !yieldedThisTick; ti++) {
+          const tr = state.trams[ti];
+          if (tr.state === 'cruising' && checkApproachYield(tr.x, tr.z, tr.heading, 4.8)) {
+            yieldedThisTick = true;
+          }
+        }
+        for (let fi = 0; fi < state.fireTrucks.length && !yieldedThisTick; fi++) {
+          const ft = state.fireTrucks[fi];
+          if (ft.state !== 'spraying' && checkApproachYield(ft.x, ft.z, ft.heading, 5.4)) {
+            yieldedThisTick = true;
+          }
+        }
+        if (!yieldedThisTick && state.parade?.active && checkApproachYield(state.parade.x, state.parade.z, state.parade.heading, 5.4)) {
+          yieldedThisTick = true;
+        }
+        npc.isYieldingVehicle = yieldedThisTick;
+      }
+
       const isMoving =
         !isActionFrozen &&
+        !yieldedThisTick &&
         !playerShouldStandIdle &&
         (npc.state === 'walking' || npc.state === 'entering' || npc.state === 'leaving');
       const isRushing =
@@ -3702,7 +3838,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
       } else if (npc.state === 'riding') {
         nextAnim = 'ride';
       } else if (npc.state === 'resting') {
-        nextAnim = 'sit';
+        nextAnim = npc.animAction === 'sleep' ? 'sleep' : npc.animAction === 'lie' ? 'lie' : 'sit';
       } else if (npc.state === 'eating') {
         nextAnim = 'eat';
       } else if (npc.state === 'shopping') {
@@ -3715,6 +3851,10 @@ export const useParkStore = create<ParkState>((set, get) => ({
         nextAnim = 'disappointed';
       } else if (isMoving) {
         nextAnim = isRushing ? 'run' : 'walk';
+      } else if (isActivePlayer && getNpcLivingNeedsPercent(npc) < 25) {
+        nextAnim = 'pain';
+      } else if (isActivePlayer && npc.energy < 25) {
+        nextAnim = 'exhausted';
       }
       npc.animAction = nextAnim;
 
@@ -3895,6 +4035,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
             occupantCount.set(targetB.uid, curOcc + 1);
             const prev = revByBuilding.get(targetB.uid) ?? { rev: 0, served: 0 };
             revByBuilding.set(targetB.uid, { rev: prev.rev + price, served: prev.served + 1 });
+            triggerStaffCourtesy(npc, targetB, 'welcome');
           } else {
             const rmIdx = qArr.indexOf(npc);
             if (rmIdx !== -1) qArr.splice(rmIdx, 1);
@@ -4248,6 +4389,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
                     occupantCount.set(targetB.uid, curOcc + 1);
                     const prev = revByBuilding.get(targetB.uid) ?? { rev: 0, served: 0 };
                     revByBuilding.set(targetB.uid, { rev: prev.rev + price, served: prev.served + 1 });
+                    triggerStaffCourtesy(npc, targetB, 'welcome');
                   } else {
                     npc.targetBuildingUid = null;
                     if (isLateNightCurfew) {
@@ -4377,6 +4519,10 @@ export const useParkStore = create<ParkState>((set, get) => ({
           const wasRiding = npc.state === 'riding';
           const wokeFromLodging = isSleepingInHotel;
           const prevSat = npc.satisfaction;
+          const exitedB = exitedUid ? buildingByUid.get(exitedUid) : undefined;
+          if (exitedB && (wasRiding || npc.isLiveViewer || npc.id === state.activePlayerNpcId)) {
+            triggerStaffCourtesy(npc, exitedB, 'thankyou');
+          }
           npc.targetBuildingUid = null;
           npc.seatIndex = undefined;
           if (npc.heldItem === 'laser_gun' || npc.heldItem === 'food_tray') {
@@ -4547,6 +4693,13 @@ export const useParkStore = create<ParkState>((set, get) => ({
       if (m.x === undefined || m.z === undefined) {
         m.x = ((si % 3) - 1) * 2.5;
         m.z = 26 + (si % 4) * 1.6;
+      }
+      if ((m.animTimer ?? 0) > 0) {
+        m.animTimer = Math.max(0, (m.animTimer ?? 0) - scaledDt);
+        if (m.animTimer <= 0) m.animAction = undefined;
+      }
+      if (m.speechExpiresAt && nowRealMs >= m.speechExpiresAt) {
+        m.speechText = undefined;
       }
       const baseSpeed = (2.6 + (m.skill / 100) * 1.1) * Math.max(0.75, m.efficiency);
       const isChasingThief =
@@ -4792,9 +4945,6 @@ export const useParkStore = create<ParkState>((set, get) => ({
             routeStaffTo(m, ep.x, ep.z, rnd.uid, `Kiểm tra định kỳ ${d.name}`);
           }
         } else if (m.role === 'ticket_seller') {
-          if (m.speechExpiresAt && nowRealMs >= m.speechExpiresAt) {
-            m.speechText = undefined;
-          }
           const assignedB = m.assignedBuildingUid ? buildingByUid.get(m.assignedBuildingUid) : undefined;
           const booths = buildings.filter((item) => item.defId === 'ticket_booth' || item.defId === 'main_gate');
           const b = assignedB ?? booths[si % Math.max(1, booths.length)];
@@ -5470,8 +5620,25 @@ export const useParkStore = create<ParkState>((set, get) => ({
           const dist = Math.hypot(dx, dz);
           if (dist > 0.75) {
             const step = Math.min(dist, 9.6 * scaledDt);
-            truck.x += (dx / dist) * step;
-            truck.z += (dz / dist) * step;
+            const nx = truck.x + (dx / dist) * step;
+            const nz = truck.z + (dz / dist) * step;
+            if (!isPointBlockedForVehicle(nx, nz, buildings, 1.75)) {
+              truck.x = nx;
+              truck.z = nz;
+            } else {
+              resolveVehicleBuildingPush(truck, buildings, 1.85);
+              const targetB = fire ? buildingByUid.get(fire.buildingUid) : undefined;
+              if (targetB) {
+                const standoff = findSafeFireTruckStandoff(targetB, buildings, state.paths, truck.x, truck.z);
+                const wps = [...standoff.waypoints];
+                const first = wps.shift();
+                if (first) {
+                  truck.targetX = first[0];
+                  truck.targetZ = first[1];
+                  truck.waypoints = wps;
+                }
+              }
+            }
             truck.heading = Math.atan2(dx, dz);
             truck.wheelSpin += step * 2.2;
           } else if (truck.waypoints && truck.waypoints.length > 0) {
@@ -5578,6 +5745,16 @@ export const useParkStore = create<ParkState>((set, get) => ({
           remainingTrucks.push(truck);
         } else {
           // leaving along obstacle-free waypoints
+          if (!hasClearVehicleSegment(truck.x, truck.z, truck.targetX, truck.targetZ, buildings, 1.75)) {
+            const [exitX] = findSafeFireTruckSpawn(buildings);
+            const exitWps = computeVehicleWaypoints(truck.x, truck.z, exitX, 53, buildings, state.paths, 1.85);
+            const firstExit = exitWps.shift();
+            if (firstExit) {
+              truck.targetX = firstExit[0];
+              truck.targetZ = firstExit[1];
+              truck.waypoints = exitWps;
+            }
+          }
           const dx = truck.targetX - truck.x;
           const dz = truck.targetZ - truck.z;
           const dist = Math.hypot(dx, dz);
@@ -5585,6 +5762,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
             const step = Math.min(dist, 9.2 * scaledDt);
             truck.x += (dx / dist) * step;
             truck.z += (dz / dist) * step;
+            resolveVehicleBuildingPush(truck, buildings, 1.85);
             truck.heading = Math.atan2(dx, dz);
             truck.wheelSpin += step * 2.2;
             remainingTrucks.push(truck);
@@ -5778,7 +5956,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
           // Advance to next sightseeing stop
           tram.routeIdx = (tram.routeIdx + 1) % Math.max(1, tramStops.length);
           const nextStop = tramStops[tram.routeIdx] ?? [0, 20];
-          const wps = computeVehicleWaypoints(tram.x, tram.z, nextStop[0], nextStop[1], buildings, state.paths, 1.38);
+          const wps = computeVehicleWaypoints(tram.x, tram.z, nextStop[0], nextStop[1], buildings, state.paths, 1.85);
           const firstWp = wps.shift();
           tram.targetX = firstWp ? firstWp[0] : nextStop[0];
           tram.targetZ = firstWp ? firstWp[1] : nextStop[1];
@@ -5786,10 +5964,11 @@ export const useParkStore = create<ParkState>((set, get) => ({
           tram.state = 'cruising';
         }
       } else {
-        // Cruising along obstacle-free waypoints
-        if (!hasClearVehicleSegment(tram.x, tram.z, tram.targetX, tram.targetZ, buildings, 1.3)) {
+        // Cruising along obstacle-free road waypoints (never driving through buildings)
+        resolveVehicleBuildingPush(tram, buildings, 1.85);
+        if (!hasClearVehicleSegment(tram.x, tram.z, tram.targetX, tram.targetZ, buildings, 1.75)) {
           const destStop = tramStops[tram.routeIdx] ?? [0, 20];
-          const rerouteWps = computeVehicleWaypoints(tram.x, tram.z, destStop[0], destStop[1], buildings, state.paths, 1.38);
+          const rerouteWps = computeVehicleWaypoints(tram.x, tram.z, destStop[0], destStop[1], buildings, state.paths, 1.85);
           const first = rerouteWps.shift();
           if (first) {
             tram.targetX = first[0];
@@ -5802,8 +5981,22 @@ export const useParkStore = create<ParkState>((set, get) => ({
         const dist = Math.hypot(tdx, tdz);
         if (dist > 0.75) {
           const step = Math.min(dist, 5.4 * scaledDt);
-          tram.x += (tdx / dist) * step;
-          tram.z += (tdz / dist) * step;
+          const nx = tram.x + (tdx / dist) * step;
+          const nz = tram.z + (tdz / dist) * step;
+          if (!isPointBlockedForVehicle(nx, nz, buildings, 1.75)) {
+            tram.x = nx;
+            tram.z = nz;
+          } else {
+            resolveVehicleBuildingPush(tram, buildings, 1.85);
+            const destStop = tramStops[tram.routeIdx] ?? [0, 20];
+            const rerouteWps = computeVehicleWaypoints(tram.x, tram.z, destStop[0], destStop[1], buildings, state.paths, 1.85);
+            const first = rerouteWps.shift();
+            if (first) {
+              tram.targetX = first[0];
+              tram.targetZ = first[1];
+              tram.waypoints = rerouteWps;
+            }
+          }
           tram.heading = Math.atan2(tdx, tdz);
           tram.wheelSpin += step * 2.5;
         } else if (tram.waypoints && tram.waypoints.length > 0) {
@@ -5825,14 +6018,14 @@ export const useParkStore = create<ParkState>((set, get) => ({
       }
     }
 
-    // 2f. Police Military Parade (1 Commander with Flag + 6 Escorts · alternating March / Cavalry / Moto along Main Avenue)
+    // 2f. Police Military Parade (Strictly 1 Flag Commander + 6 Escorts · never disappears mid-park)
     let nextParade = state.parade;
     let paradeDirty = false;
     if (!nextParade) {
       paradeAutoTimer -= scaledDt;
       const hourMark = nextTime >= 10.3 && nextTime < 11.2 ? '10' : nextTime >= 16.3 && nextTime < 17.2 ? '16' : '';
       const dayKey = hourMark ? `${nextDay}_${hourMark}` : '';
-      if ((paradeAutoTimer <= 0 || (dayKey && dayKey !== lastParadeDayMark)) && !isLateNightCurfew) {
+      if (paradeAutoTimer <= 0 || (dayKey && dayKey !== lastParadeDayMark)) {
         paradeAutoTimer = 9999;
         if (dayKey) lastParadeDayMark = dayKey;
         const chosenMode = PARADE_MODES[paradeModeCycle % PARADE_MODES.length];
@@ -5869,7 +6062,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
               : 'Đi bộ quân phục';
         eventNotifs.push({
           title: 'Đoàn diễu binh cảnh sát!',
-          message: `Đội hình 1 người cầm cờ Việt Nam + 6 chiến sĩ + 2 kèn + 4 trống (${modeDesc}) đang diễu hành qua tất cả các tuyến đường công viên!`,
+          message: `Đội hình 1 người cầm cờ Việt Nam + 6 chiến sĩ (${modeDesc}) đang diễu hành qua tất cả các tuyến đường công viên!`,
           type: 'success',
           focusX: sx,
           focusZ: sz,
@@ -5882,57 +6075,78 @@ export const useParkStore = create<ParkState>((set, get) => ({
 
       nextParade.lifeTimer -= scaledDt;
       nextParade.walkPhase += scaledDt * phaseRate;
+      const gateDist = Math.hypot(nextParade.x - 0, nextParade.z - 31);
+
+      // If parade timer expires mid-park, smoothly march back to Main Gate (0, 31) before ending — NEVER vanish mid-map!
+      if (nextParade.lifeTimer <= 0 && nextParade.routeIdx !== -1 && gateDist > 2.2) {
+        nextParade.routeIdx = -1;
+        const retWps = computeVehicleWaypoints(nextParade.x, nextParade.z, 0, 31, buildings, state.paths, 1.35);
+        const firstRet = retWps.shift();
+        if (firstRet) {
+          nextParade.targetX = firstRet[0];
+          nextParade.targetZ = firstRet[1];
+          nextParade.waypoints = retWps;
+        } else {
+          nextParade.targetX = 0;
+          nextParade.targetZ = 31;
+          nextParade.waypoints = undefined;
+        }
+      }
+
       const pdx = nextParade.targetX - nextParade.x;
       const pdz = nextParade.targetZ - nextParade.z;
       const pDist = Math.hypot(pdx, pdz);
       if (pDist > 0.65) {
         const step = Math.min(pDist, moveSpeed * scaledDt);
-        nextParade.x += (pdx / pDist) * step;
-        nextParade.z += (pdz / pDist) * step;
+        const nx = nextParade.x + (pdx / pDist) * step;
+        const nz = nextParade.z + (pdz / pDist) * step;
+        if (!isPointBlockedForVehicle(nx, nz, buildings, 1.15)) {
+          nextParade.x = nx;
+          nextParade.z = nz;
+        } else {
+          resolveVehicleBuildingPush(nextParade, buildings, 1.25);
+        }
         nextParade.heading = Math.atan2(pdx, pdz);
       } else if (nextParade.waypoints && nextParade.waypoints.length > 0) {
         const wp = nextParade.waypoints.shift()!;
         nextParade.targetX = wp[0];
         nextParade.targetZ = wp[1];
+      } else if (gateDist > 2.2) {
+        nextParade.routeIdx = -1;
+        const retWps = computeVehicleWaypoints(nextParade.x, nextParade.z, 0, 31, buildings, state.paths, 1.35);
+        const firstRet = retWps.shift();
+        nextParade.targetX = firstRet ? firstRet[0] : 0;
+        nextParade.targetZ = firstRet ? firstRet[1] : 31;
+        nextParade.waypoints = retWps;
       } else {
         nextParade = null;
         paradeDirty = true;
       }
 
       if (nextParade) {
-        if (nextParade.lifeTimer <= 0) {
-          nextParade = null;
-          paradeDirty = true;
-        } else {
-          const sinH = Math.sin(nextParade.heading);
-          const cosH = Math.cos(nextParade.heading);
-          const rightX = cosH;
-          const rightZ = -sinH;
-          const rowGap = mode === 'march' ? 1.55 : mode === 'cavalry' ? 2.6 : 2.45;
-          const colLat = mode === 'march' ? 0.95 : mode === 'cavalry' ? 1.15 : 1.05;
-          const offsets: [number, number][] = [
-            [0, 0], // 1 commander with Vietnam flag in front
-            [-colLat, -rowGap], // 6 soldiers (rows 1..3)
-            [colLat, -rowGap],
-            [-colLat, -rowGap * 2],
-            [colLat, -rowGap * 2],
-            [-colLat, -rowGap * 3],
-            [colLat, -rowGap * 3],
-            [-colLat, -rowGap * 4], // 2 trumpeters (row 4)
-            [colLat, -rowGap * 4],
-            [-colLat, -rowGap * 5], // 4 drummers (rows 5..6)
-            [colLat, -rowGap * 5],
-            [-colLat, -rowGap * 6],
-            [colLat, -rowGap * 6],
-          ];
-          for (let mi = 0; mi < nextParade.members.length; mi++) {
-            const mem = nextParade.members[mi];
-            const [lat, fwd] = offsets[mi] ?? [0, -mi * rowGap];
-            mem.x = nextParade.x + rightX * lat + sinH * fwd;
-            mem.z = nextParade.z + rightZ * lat + cosH * fwd;
-            mem.heading = nextParade.heading;
-            mem.walkPhase = nextParade.walkPhase + mi * 0.3;
-          }
+        const sinH = Math.sin(nextParade.heading);
+        const cosH = Math.cos(nextParade.heading);
+        const rightX = cosH;
+        const rightZ = -sinH;
+        const rowGap = mode === 'march' ? 1.55 : mode === 'cavalry' ? 2.6 : 2.45;
+        const colLat = mode === 'march' ? 0.95 : mode === 'cavalry' ? 1.15 : 1.05;
+        // Strictly 1 Flag Commander + 6 Soldiers (7 members total)
+        const offsets: [number, number][] = [
+          [0, 0],
+          [-colLat, -rowGap],
+          [colLat, -rowGap],
+          [-colLat, -rowGap * 2],
+          [colLat, -rowGap * 2],
+          [-colLat, -rowGap * 3],
+          [colLat, -rowGap * 3],
+        ];
+        for (let mi = 0; mi < nextParade.members.length; mi++) {
+          const mem = nextParade.members[mi];
+          const [lat, fwd] = offsets[mi] ?? [0, -mi * rowGap];
+          mem.x = nextParade.x + rightX * lat + sinH * fwd;
+          mem.z = nextParade.z + rightZ * lat + cosH * fwd;
+          mem.heading = nextParade.heading;
+          mem.walkPhase = nextParade.walkPhase + mi * 0.3;
         }
       }
     }
@@ -6127,13 +6341,43 @@ export const useParkStore = create<ParkState>((set, get) => ({
       const activeIds = new Set(activeNpcs.map((n) => n.id));
       nextPets = nextPets.filter((p) => activeIds.has(p.ownerId));
 
-      // Update needs & mood
+      // Update needs & mood (including Player Energy, Living Needs & Fainting threshold)
       let satSum = 0;
       for (const n of activeNpcs) {
-        n.hunger = Math.min(100, n.hunger + 1.05);
-        n.thirst = Math.min(100, n.thirst + 1.2);
-        n.bladder = Math.min(100, n.bladder + 0.85);
-        n.energy = Math.max(5, n.energy - 0.55);
+        const isPlayerNpc = n.id === state.activePlayerNpcId;
+        const isRestingPosture =
+          n.state === 'resting' ||
+          ((n.animTimer ?? 0) > 0 && (n.animAction === 'sit' || n.animAction === 'lie' || n.animAction === 'sleep'));
+
+        if (isPlayerNpc && !n.isFainted) {
+          n.hunger = Math.min(100, n.hunger + 0.42);
+          n.thirst = Math.min(100, n.thirst + 0.52);
+          n.bladder = Math.min(100, n.bladder + 0.36);
+          n.hygiene = Math.min(100, (n.hygiene ?? 12) + 0.28);
+          if (!isRestingPosture) {
+            n.energy = Math.max(0, n.energy - 0.18);
+          }
+          const livingPct = getNpcLivingNeedsPercent(n);
+          if (n.energy <= 0 || livingPct <= 0) {
+            n.isFainted = true;
+            n.faintedReason = n.energy <= 0 ? 'energy' : 'living';
+            n.animAction = 'faint';
+            n.animTimer = 6.0;
+            n.manualMoveDir = null;
+            n.waypoints = undefined;
+            n.lastChatText =
+              n.faintedReason === 'energy'
+                ? 'Kiệt sức xỉu rồi! Cần nghỉ ngơi...'
+                : 'Đói khát/vệ sinh quá mức xỉu rồi!';
+            n.lastChatExpiresAt = Date.now() + 5000;
+          }
+        } else if (!isPlayerNpc) {
+          n.hunger = Math.min(100, n.hunger + 1.05);
+          n.thirst = Math.min(100, n.thirst + 1.2);
+          n.bladder = Math.min(100, n.bladder + 0.85);
+          n.hygiene = Math.min(100, (n.hygiene ?? 18) + 0.45);
+          n.energy = Math.max(5, n.energy - 0.55);
+        }
 
         if (n.hunger > 75 || n.thirst > 75 || n.bladder > 80) {
           n.satisfaction = Math.max(10, n.satisfaction - 1.4);
@@ -6459,19 +6703,21 @@ export const useParkStore = create<ParkState>((set, get) => ({
             )
           : 0;
 
-      const isDaySpawn = nextTime >= 6.0 && nextTime < 21.5;
-      const isNightVenueSpawn =
-        (nextTime >= 21.5 || nextTime < 0.5) && nightActiveAttractions.length > 0 && activeNpcs.length < nightTargetCap;
-      const allowedBatch = isDaySpawn ? spawnBatch : 1;
+      const isDaySpawn = true;
+      const curVirtualCount = activeNpcs.filter(
+        (n) => !n.isLiveViewer && n.id !== state.activePlayerNpcId,
+      ).length;
 
-      if (activeNpcs.length < targetPop && (isDaySpawn || isNightVenueSpawn)) {
-        for (let s = 0; s < allowedBatch && activeNpcs.length < (isDaySpawn ? targetPop : nightTargetCap); s++) {
+      if (state.isLiveRoomActive) {
+        const neededVirtual = Math.max(0, state.virtualGuestQuota - curVirtualCount);
+        const batch = Math.min(spawnBatch, neededVirtual);
+        for (let s = 0; s < batch && activeNpcs.length < MAX_NPCS; s++) {
           const id = nextNpcId++;
           const newcomer = createNpcVisitor(id, {
             x: (Math.random() - 0.5) * 4,
-            z: 42 + Math.random() * 4,
+            z: 36 + Math.random() * 4,
             targetX: (Math.random() - 0.5) * 3,
-            targetZ: 34,
+            targetZ: 29,
             state: 'entering',
             stateTimer: 0,
             hasUmbrella: state.weather === 'rain',
@@ -6479,6 +6725,28 @@ export const useParkStore = create<ParkState>((set, get) => ({
           activeNpcs.push(newcomer);
           if (newcomer.ageGroup === 'adult' && nextPets.length < MAX_PETS && id % 4 === 0) {
             nextPets.push(createPetForOwner(nextPetId++, newcomer));
+          }
+        }
+      } else {
+        const isNightVenueSpawn = false;
+        const allowedBatch = isDaySpawn ? spawnBatch : 1;
+
+        if (activeNpcs.length < targetPop && (isDaySpawn || isNightVenueSpawn)) {
+          for (let s = 0; s < allowedBatch && activeNpcs.length < targetPop; s++) {
+            const id = nextNpcId++;
+            const newcomer = createNpcVisitor(id, {
+              x: (Math.random() - 0.5) * 4,
+              z: 37 + Math.random() * 4,
+              targetX: (Math.random() - 0.5) * 3,
+              targetZ: 29,
+              state: 'entering',
+              stateTimer: 0,
+              hasUmbrella: state.weather === 'rain',
+            });
+            activeNpcs.push(newcomer);
+            if (newcomer.ageGroup === 'adult' && nextPets.length < MAX_PETS && id % 4 === 0) {
+              nextPets.push(createPetForOwner(nextPetId++, newcomer));
+            }
           }
         }
       }
@@ -6727,7 +6995,8 @@ export const useParkStore = create<ParkState>((set, get) => ({
     try {
       if (!snap || !Array.isArray(snap.buildings) || !Array.isArray(snap.zones)) return false;
       const utils = computeUtilities(snap.buildings);
-      liveTimeOfDay = snap.timeOfDay;
+      liveTimeOfDay = getRealLocalTimeHours();
+      lastRealDateKey = getRealDateKey();
       simAccumulator = 0;
       uiTimeCommitAcc = 0;
 
@@ -6749,7 +7018,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
         reputation: snap.reputation,
         satisfaction: snap.satisfaction ?? 78,
         day: snap.day,
-        timeOfDay: snap.timeOfDay,
+        timeOfDay: liveTimeOfDay,
         weather: snap.weather,
         autoWeather: snap.autoWeather,
         parkTicketPrice: snap.parkTicketPrice,
@@ -6783,6 +7052,9 @@ export const useParkStore = create<ParkState>((set, get) => ({
         selectedStaffId: null,
         selectedNpcId: null,
         activePlayerNpcId: null,
+        playerHandsFree: true,
+        isLiveRoomActive: false,
+        virtualGuestQuota: 0,
         followTarget: null,
         toolMode: 'select',
         undoStack: [],
@@ -6904,7 +7176,8 @@ export const useParkStore = create<ParkState>((set, get) => ({
     } catch {
       // ignore
     }
-    liveTimeOfDay = 9.5;
+    liveTimeOfDay = getRealLocalTimeHours();
+    lastRealDateKey = getRealDateKey();
     simAccumulator = 0;
     uiTimeCommitAcc = 0;
     autoBackupAcc = 0;
@@ -6915,6 +7188,101 @@ export const useParkStore = create<ParkState>((set, get) => ({
     eventCooldown = 42;
     fireEventCooldown = 260;
     set({ ...buildInitialState(true) });
+  },
+
+  setLiveRoomActive: (active) => {
+    const state = get();
+    if (active) {
+      const keptNpcs = state.npcs.filter(
+        (n) => n.isLiveViewer || n.id === state.activePlayerNpcId,
+      );
+      const keptIds = new Set(keptNpcs.map((n) => n.id));
+      const keptPets = state.pets.filter((p) => keptIds.has(p.ownerId));
+      set({
+        isLiveRoomActive: true,
+        virtualGuestQuota: 0,
+        npcs: keptNpcs,
+        pets: keptPets,
+        selectedNpcId:
+          state.selectedNpcId !== null && keptIds.has(state.selectedNpcId)
+            ? state.selectedNpcId
+            : null,
+      });
+      state.pushNotification(
+        'Chế độ Live đang bật',
+        'Đã ẩn toàn bộ khách tham quan ảo. Chủ phòng có thể bấm "Thêm khách" để gọi thêm khách tham quan ảo khi cần.',
+        'info',
+      );
+    } else {
+      set({ isLiveRoomActive: false });
+    }
+  },
+
+  setVirtualGuestQuota: (quota) => {
+    const clean = Math.max(0, Math.min(MAX_NPCS, Math.round(Number(quota) || 0)));
+    const state = get();
+    if (clean === 0 && state.isLiveRoomActive) {
+      const keptNpcs = state.npcs.filter(
+        (n) => n.isLiveViewer || n.id === state.activePlayerNpcId,
+      );
+      const keptIds = new Set(keptNpcs.map((n) => n.id));
+      const keptPets = state.pets.filter((p) => keptIds.has(p.ownerId));
+      set({ virtualGuestQuota: 0, npcs: keptNpcs, pets: keptPets });
+    } else {
+      set({ virtualGuestQuota: clean });
+    }
+  },
+
+  addVirtualGuests: (count) => {
+    const addCount = Math.max(1, Math.min(50, Math.round(Number(count) || 1)));
+    const state = get();
+    let nextNpcId = state.nextNpcId;
+    let nextPetId = state.nextPetId;
+    const nextNpcs = [...state.npcs];
+    const nextPets = [...state.pets];
+    let spawned = 0;
+
+    for (let i = 0; i < addCount && nextNpcs.length < MAX_NPCS; i++) {
+      const id = nextNpcId++;
+      const newcomer = createNpcVisitor(id, {
+        x: (Math.random() - 0.5) * 3.8,
+        z: 35 + Math.random() * 4.5,
+        targetX: (Math.random() - 0.5) * 3.0,
+        targetZ: 28,
+        state: 'entering',
+        stateTimer: 0,
+        hasUmbrella: state.weather === 'rain',
+      });
+      nextNpcs.push(newcomer);
+      spawned++;
+      if (newcomer.ageGroup === 'adult' && nextPets.length < MAX_PETS && id % 4 === 0) {
+        nextPets.push(createPetForOwner(nextPetId++, newcomer));
+      }
+    }
+
+    const curVirtualCount = nextNpcs.filter(
+      (n) => !n.isLiveViewer && n.id !== state.activePlayerNpcId,
+    ).length;
+
+    soundEngine.playClick();
+    set({
+      npcs: nextNpcs,
+      pets: nextPets,
+      nextNpcId,
+      nextPetId,
+      virtualGuestQuota: state.isLiveRoomActive
+        ? Math.max(state.virtualGuestQuota, curVirtualCount)
+        : state.virtualGuestQuota,
+    });
+    if (spawned > 0) {
+      state.pushNotification(
+        `Đã thêm +${spawned} khách tham quan`,
+        `${spawned} khách tham quan ảo đang tiến vào cổng công viên.`,
+        'success',
+        0,
+        30,
+      );
+    }
   },
 
   upsertLiveViewer: (profile) => {
@@ -7074,6 +7442,43 @@ export const useParkStore = create<ParkState>((set, get) => ({
     };
   },
 
+  syncLiveViewerPositions: (updates) => {
+    if (!updates || updates.length === 0) return;
+    const byKey = new Map<string, PeerUpdateTuple>();
+    for (let i = 0; i < updates.length; i++) {
+      byKey.set(updates[i][0], updates[i]);
+    }
+    const npcs = get().npcs;
+    for (let i = 0; i < npcs.length; i++) {
+      const npc = npcs[i];
+      if (!npc.tiktokUserId) continue;
+      const u = byKey.get(npc.tiktokUserId);
+      if (!u) continue;
+      const nx = u[1] / 100;
+      const nz = u[2] / 100;
+      const nyaw = u[3] / 100;
+      const act = u[4];
+      const movedDist = Math.hypot(nx - npc.x, nz - npc.z);
+      npc.x = nx;
+      npc.z = nz;
+      npc.targetX = nx;
+      npc.targetZ = nz;
+      npc.heading = nyaw;
+      npc.manualMoveDir = null;
+      if (movedDist > 0.02) {
+        npc.walkPhase = (npc.walkPhase + movedDist * 2.8) % (Math.PI * 2);
+      }
+      npc.animAction = act;
+      if (act === 'sit' || act === 'lie' || act === 'sleep') {
+        npc.animTimer = Math.max(npc.animTimer ?? 0, 2.5);
+      } else if (act === 'walk' || act === 'run' || act === 'idle') {
+        npc.animTimer = 0;
+      } else {
+        npc.animTimer = Math.max(npc.animTimer ?? 0, 1.2);
+      }
+    }
+  },
+
   applyLiveViewerCommand: (viewerKey, command) => {
     const state = get();
     const idx = state.npcs.findIndex((n) => n.tiktokUserId === viewerKey);
@@ -7090,7 +7495,15 @@ export const useParkStore = create<ParkState>((set, get) => ({
       npc.animTimer = 2.0;
     } else if (command.kind === 'emote') {
       const emote = command.emote || 'celebrate';
-      if (emote === 'sit' || emote === 'run' || emote === 'jump' || emote === 'hold_item' || emote === 'pickup') {
+      if (
+        emote === 'sit' ||
+        emote === 'lie' ||
+        emote === 'sleep' ||
+        emote === 'run' ||
+        emote === 'jump' ||
+        emote === 'hold_item' ||
+        emote === 'pickup'
+      ) {
         const res = executeVisitorActionOnNpc(npc, state.litterSpots, emote, command.heldItem);
         const nextNpcs = [...state.npcs];
         nextNpcs[idx] = npc;
@@ -7620,7 +8033,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
     const state = get();
     if (state.activePlayerNpcId === null) return;
     const npc = state.npcs.find((n) => n.id === state.activePlayerNpcId);
-    if (!npc) return;
+    if (!npc || npc.isFainted) return;
     if (Math.hypot(dx, dz) <= 0.04) {
       if (npc.manualMoveDir) {
         npc.manualMoveDir = null;
@@ -7635,6 +8048,113 @@ export const useParkStore = create<ParkState>((set, get) => ({
       run,
       expiresAt: Date.now() + 260,
     };
+  },
+
+  togglePlayerHandsFree: (force) => {
+    const cur = get().playerHandsFree;
+    const next = force !== undefined ? force : !cur;
+    soundEngine.playClick();
+    set({ playerHandsFree: next });
+    get().pushNotification(
+      next ? 'Bật chế độ Rảnh tay' : 'Tắt chế độ Rảnh tay',
+      next
+        ? 'Nhân vật của bạn sẽ tự động né nhường đường cho xe cộ & đoàn diễu binh.'
+        : 'Bạn đang điều khiển thủ công hoàn toàn.',
+      'info',
+    );
+  },
+
+  consumePlayerHeldItem: () => {
+    const state = get();
+    if (state.activePlayerNpcId === null) return false;
+    const idx = state.npcs.findIndex((n) => n.id === state.activePlayerNpcId);
+    if (idx === -1) return false;
+    const prev = state.npcs[idx];
+    const consumable = prev.heldItem;
+    if (
+      !consumable ||
+      (consumable !== 'ice_cream' &&
+        consumable !== 'drink' &&
+        consumable !== 'coffee' &&
+        consumable !== 'popcorn' &&
+        consumable !== 'food_tray')
+    ) {
+      return false;
+    }
+    const nextNpcs = [...state.npcs];
+    nextNpcs[idx] = {
+      ...prev,
+      hunger: Math.max(0, prev.hunger - (consumable === 'food_tray' ? 45 : consumable === 'popcorn' || consumable === 'ice_cream' ? 28 : 10)),
+      thirst: Math.max(0, prev.thirst - (consumable === 'drink' || consumable === 'coffee' ? 48 : consumable === 'ice_cream' ? 22 : 6)),
+      energy: Math.min(100, prev.energy + (consumable === 'coffee' ? 22 : 12)),
+      heldItem: 'none',
+      animAction: 'eat',
+      animTimer: 1.8,
+      isFainted: false,
+      faintedReason: null,
+      lastChatText: 'Ngon quá! Đã tiếp thêm năng lượng!',
+      lastChatExpiresAt: Date.now() + 3800,
+    };
+    soundEngine.playClick();
+    set({ npcs: nextNpcs });
+    return true;
+  },
+
+  goToNearestNeedVenue: (kind) => {
+    const state = get();
+    if (state.activePlayerNpcId === null) return false;
+    const player = state.npcs.find((n) => n.id === state.activePlayerNpcId);
+    if (!player || player.isFainted) return false;
+    const matchDefIds =
+      kind === 'food'
+        ? new Set(['restaurant', 'cafe', 'ice_cream_stand', 'bakery_shop', 'juice_bar'])
+        : kind === 'restroom'
+          ? new Set(['restroom'])
+          : new Set(['park_bench', 'gazebo_pavilion', 'park_hotel', 'park_motel']);
+
+    const candidates = state.buildings
+      .filter((b) => b.isOpen && b.condition > 15 && matchDefIds.has(b.defId))
+      .sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z));
+
+    if (candidates.length === 0) {
+      get().pushNotification(
+        'Chưa có công trình phù hợp',
+        kind === 'food'
+          ? 'Công viên chưa có quầy ăn uống. Hãy xây thêm Nhà hàng, Quán cà phê hoặc Xe kem!'
+          : kind === 'restroom'
+            ? 'Công viên chưa có Nhà vệ sinh. Hãy xây thêm trong mục Dịch vụ!'
+            : 'Bạn có thể nhấn Ngồi, Nằm hoặc Ngủ ở bảng hành động góc phải để nghỉ ngơi ngay!',
+        'warning',
+      );
+      return false;
+    }
+    return get().interactPlayerWithBuilding(candidates[0].uid);
+  },
+
+  reviveFaintedPlayer: () => {
+    const state = get();
+    if (state.activePlayerNpcId === null) return;
+    const idx = state.npcs.findIndex((n) => n.id === state.activePlayerNpcId);
+    if (idx === -1) return;
+    const prev = state.npcs[idx];
+    const nextNpcs = [...state.npcs];
+    nextNpcs[idx] = {
+      ...prev,
+      isFainted: false,
+      faintedReason: null,
+      energy: Math.max(55, prev.energy),
+      hunger: Math.min(35, prev.hunger),
+      thirst: Math.min(35, prev.thirst),
+      bladder: Math.min(30, prev.bladder),
+      hygiene: Math.min(30, prev.hygiene ?? 20),
+      state: 'walking',
+      animAction: 'celebrate',
+      animTimer: 1.4,
+      lastChatText: 'Đã hồi sức khỏe lại rồi!',
+      lastChatExpiresAt: Date.now() + 4000,
+    };
+    soundEngine.playCash();
+    set({ npcs: nextNpcs });
   },
 
   interactPlayerWithBuilding: (buildingUid) => {
@@ -7655,6 +8175,10 @@ export const useParkStore = create<ParkState>((set, get) => ({
     }
 
     const npc = { ...state.npcs[idx] };
+    if (npc.isFainted) {
+      get().pushNotification('Bạn đang bị xỉu', 'Hãy bấm "Hồi sức ngay" trước khi tiếp tục tham quan!', 'warning');
+      return false;
+    }
     const price = targetDef.id === 'atm_kiosk' ? 0 : targetB.ticketPrice;
     if (price > 0 && npc.cash < price) {
       soundEngine.playClick();
@@ -7738,6 +8262,29 @@ export const useParkStore = create<ParkState>((set, get) => ({
           npc.cash = Math.min(2500, npc.cash + 150);
           npc.lastChatText = 'Rút +$150 đi chơi tiếp!';
           npc.lastChatExpiresAt = Date.now() + 4500;
+        } else if (targetDef.id === 'restroom') {
+          npc.state = 'shopping';
+          npc.seatIndex = undefined;
+          npc.stateTimer = 3.0;
+          npc.bladder = 0;
+          npc.hygiene = 0;
+          npc.animAction = 'idle';
+          npc.animTimer = 3.0;
+          npc.lastChatText = 'Thoải mái sạch sẽ rồi!';
+          npc.lastChatExpiresAt = Date.now() + 4000;
+        } else if (isLodgingBuilding(targetDef.id)) {
+          npc.state = 'resting';
+          npc.seatIndex = undefined;
+          npc.stateTimer = 8.0;
+          npc.energy = 100;
+          npc.hunger = Math.max(0, npc.hunger - 25);
+          npc.thirst = Math.max(0, npc.thirst - 25);
+          npc.bladder = 0;
+          npc.hygiene = 0;
+          npc.animAction = 'sleep';
+          npc.animTimer = 8.0;
+          npc.lastChatText = `Nghỉ ngơi tại ${targetDef.name}!`;
+          npc.lastChatExpiresAt = Date.now() + 4500;
         } else if (
           targetDef.id === 'restaurant' ||
           targetDef.id === 'cafe' ||
@@ -7748,6 +8295,9 @@ export const useParkStore = create<ParkState>((set, get) => ({
           npc.state = 'eating';
           npc.seatIndex = RIDE_SEAT_COUNT_BY_DEF[targetDef.id] ? freeSeat : undefined;
           npc.heldItem = venueProp ?? 'drink';
+          npc.hunger = Math.max(0, npc.hunger - 60);
+          npc.thirst = Math.max(0, npc.thirst - 62);
+          npc.energy = Math.min(100, npc.energy + 18);
           npc.stateTimer = 6.5;
           npc.animAction = npc.seatIndex !== undefined ? 'sit' : 'eat';
           npc.animTimer = 6.5;
@@ -7770,6 +8320,7 @@ export const useParkStore = create<ParkState>((set, get) => ({
         npc.stateTimer = getRideDuration(targetDef.id);
         npc.animAction = 'ride';
         npc.animTimer = npc.stateTimer;
+        npc.energy = Math.max(0, npc.energy - 8);
         npc.lastChatText = `Đang chơi ${targetDef.name}!`;
         npc.lastChatExpiresAt = Date.now() + 5000;
       }
@@ -7782,9 +8333,27 @@ export const useParkStore = create<ParkState>((set, get) => ({
           ? { ...b, totalRevenue: b.totalRevenue + price, visitorsServed: b.visitorsServed + 1 }
           : b,
       );
+      const nextStaff = state.staff.map((m) => ({ ...m }));
+      const hostStaff =
+        nextStaff.find((m) => m.assignedBuildingUid === targetB.uid) ??
+        nextStaff.find(
+          (m) =>
+            (m.role === 'ticket_seller' || m.role === 'restaurant_staff' || m.role === 'promoter') &&
+            Math.hypot((m.x ?? targetB.x) - targetB.x, (m.z ?? targetB.z) - targetB.z) <= 12,
+        );
+      if (hostStaff) {
+        const guestName = npc.displayName?.trim() || `Khách #${npc.id}`;
+        hostStaff.heading = Math.atan2(npc.x - (hostStaff.x ?? npc.x), npc.z - (hostStaff.z ?? npc.z));
+        hostStaff.animAction = 'bow';
+        hostStaff.animTimer = 2.1;
+        hostStaff.lastSpeechAt = Date.now();
+        hostStaff.speechExpiresAt = Date.now() + 4500;
+        hostStaff.speechText = `Chào mừng, ${guestName}!`;
+      }
       soundEngine.playCash();
       set({
         npcs: nextNpcs,
+        staff: nextStaff,
         buildings: nextBuildings,
         money: state.money + price,
         todayEconomy: {
@@ -7863,8 +8432,30 @@ export const useParkStore = create<ParkState>((set, get) => ({
       heldItem:
         prev.heldItem === 'laser_gun' || prev.heldItem === 'food_tray' ? 'none' : prev.heldItem,
     };
+
+    let nextStaff = state.staff;
+    if (targetB) {
+      nextStaff = state.staff.map((m) => ({ ...m }));
+      const hostStaff =
+        nextStaff.find((m) => m.assignedBuildingUid === targetB.uid) ??
+        nextStaff.find(
+          (m) =>
+            (m.role === 'ticket_seller' || m.role === 'restaurant_staff' || m.role === 'promoter') &&
+            Math.hypot((m.x ?? targetB.x) - targetB.x, (m.z ?? targetB.z) - targetB.z) <= 12,
+        );
+      if (hostStaff) {
+        const guestName = prev.displayName?.trim() || `Khách #${prev.id}`;
+        hostStaff.heading = Math.atan2(exitPos.x - (hostStaff.x ?? exitPos.x), exitPos.z - (hostStaff.z ?? exitPos.z));
+        hostStaff.animAction = 'bow';
+        hostStaff.animTimer = 2.1;
+        hostStaff.lastSpeechAt = Date.now();
+        hostStaff.speechExpiresAt = Date.now() + 4500;
+        hostStaff.speechText = `Cám ơn, ${guestName} đã ghé tham quan!`;
+      }
+    }
+
     soundEngine.playClick();
-    set({ npcs: nextNpcs });
+    set({ npcs: nextNpcs, staff: nextStaff });
   },
 
   sendPlayerChat: (text) => {
@@ -7946,6 +8537,10 @@ function executeVisitorActionOnNpc(
   let nextLitterSpots = litterSpots;
   let parkCashDelta = 0;
 
+  if (npc.isFainted && action !== 'pickup') {
+    return { nextLitterSpots, parkCashDelta };
+  }
+
   if (action === 'sit') {
     const alreadySitting = npc.animAction === 'sit' && (npc.animTimer ?? 0) > 0;
     if (alreadySitting || npc.state === 'resting') {
@@ -7955,8 +8550,40 @@ function executeVisitorActionOnNpc(
     } else {
       npc.runUntil = undefined;
       npc.animAction = 'sit';
-      npc.animTimer = 5.5;
-      npc.energy = Math.min(100, npc.energy + 8);
+      npc.animTimer = 14.0;
+      npc.energy = Math.min(100, npc.energy + 4);
+      soundEngine.playClick();
+    }
+  } else if (action === 'lie') {
+    const alreadyLying = npc.animAction === 'lie' && (npc.animTimer ?? 0) > 0;
+    if (alreadyLying) {
+      npc.animAction = 'walk';
+      npc.animTimer = 0;
+      npc.state = 'walking';
+    } else {
+      npc.runUntil = undefined;
+      npc.state = 'walking';
+      npc.animAction = 'lie';
+      npc.animTimer = 18.0;
+      npc.energy = Math.min(100, npc.energy + 6);
+      npc.lastChatText = 'Nằm nghỉ ngơi (+2 năng lượng/s)';
+      npc.lastChatExpiresAt = now + 3500;
+      soundEngine.playClick();
+    }
+  } else if (action === 'sleep') {
+    const alreadySleeping = npc.animAction === 'sleep' && (npc.animTimer ?? 0) > 0;
+    if (alreadySleeping) {
+      npc.animAction = 'walk';
+      npc.animTimer = 0;
+      npc.state = 'walking';
+    } else {
+      npc.runUntil = undefined;
+      npc.state = 'walking';
+      npc.animAction = 'sleep';
+      npc.animTimer = 24.0;
+      npc.energy = Math.min(100, npc.energy + 10);
+      npc.lastChatText = 'Đang ngủ say (+5 năng lượng/s)';
+      npc.lastChatExpiresAt = now + 3800;
       soundEngine.playClick();
     }
   } else if (action === 'run') {
@@ -8179,8 +8806,8 @@ function pickNextGoalRespectingCurfew(
   excludeUid?: string,
   inboundCount?: Map<string, number>,
 ): { leavePark: boolean; pick: { x: number; z: number; buildingUid: string | null } } {
-  const isEveningOrNight = timeOfDay >= 20.5 || timeOfDay < 5.5;
-  const isCurfew = timeOfDay >= 22.5 || timeOfDay < 5.5;
+  const isEveningOrNight = false;
+  const isCurfew = false;
 
   // Consider Hotel/Motel check-in during evening/night OR when very tired during daytime
   if (!npc.lodgingCheckedIn && lodgingVenues.length > 0) {
@@ -8300,7 +8927,7 @@ function pickNearbyBrowseTarget(
   const crowdedB = buildings.find((b) => b.uid === excludeUid);
   const refX = crowdedB ? crowdedB.x : npc.x;
   const refZ = crowdedB ? crowdedB.z : npc.z;
-  const isCurfew = timeOfDay >= 22.5 || timeOfDay < 5.5;
+  const isCurfew = false;
 
   // 1. ~38% chance to walk to an alternate uncrowded attraction if available
   const openAlts = attractions.filter((b) => {

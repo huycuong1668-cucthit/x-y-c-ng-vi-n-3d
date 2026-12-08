@@ -39,6 +39,9 @@ export interface ProceduralTextures {
   foliageLeafMap: THREE.CanvasTexture;
   foliageLeafAlphaMap: THREE.CanvasTexture;
   npcFaceMap: THREE.CanvasTexture;
+  npcFaceTiredMap: THREE.CanvasTexture;
+  npcFacePainMap: THREE.CanvasTexture;
+  npcFaceFaintMap: THREE.CanvasTexture;
   npcClothNormalMap: THREE.CanvasTexture;
   petFaceMap: THREE.CanvasTexture;
   rainStreakMap: THREE.CanvasTexture;
@@ -652,80 +655,246 @@ export function getProceduralTextures(
   const cx = 256;
   const cy = 128;
   const drawCheek = (x: number, y: number) => {
-    const g = fCtx.createRadialGradient(x, y, 2, x, y, 24);
-    g.addColorStop(0, 'rgba(240, 108, 120, 0.36)');
-    g.addColorStop(1, 'rgba(240, 108, 120, 0)');
+    const g = fCtx.createRadialGradient(x, y, 2, x, y, 26);
+    g.addColorStop(0, 'rgba(232, 118, 124, 0.25)');
+    g.addColorStop(0.6, 'rgba(232, 118, 124, 0.08)');
+    g.addColorStop(1, 'rgba(232, 118, 124, 0)');
     fCtx.fillStyle = g;
     fCtx.beginPath();
-    fCtx.arc(x, y, 24, 0, Math.PI * 2);
+    fCtx.arc(x, y, 26, 0, Math.PI * 2);
     fCtx.fill();
   };
-  drawCheek(cx - 34, cy + 16);
-  drawCheek(cx + 34, cy + 16);
+  drawCheek(cx - 34, cy + 15);
+  drawCheek(cx + 34, cy + 15);
 
-  const drawEye = (ex: number, ey: number) => {
-    // Expressive arch eyebrow
-    fCtx.strokeStyle = '#332014';
-    fCtx.lineWidth = 4.2;
+  const drawEye = (ex: number, ey: number, isLeft: boolean) => {
+    // Natural brow arch with tapered outer tail
+    fCtx.strokeStyle = '#2d1c12';
+    fCtx.lineWidth = 3.8;
     fCtx.lineCap = 'round';
     fCtx.beginPath();
-    fCtx.moveTo(ex - 11, ey - 16);
-    fCtx.quadraticCurveTo(ex, ey - 22, ex + 11, ey - 16);
+    fCtx.moveTo(ex - 11.5, ey - (isLeft ? 15 : 16.5));
+    fCtx.quadraticCurveTo(ex, ey - 22, ex + 11.5, ey - (isLeft ? 16.5 : 15));
     fCtx.stroke();
 
     // Soft eyelid crease
-    fCtx.strokeStyle = 'rgba(130, 82, 58, 0.4)';
-    fCtx.lineWidth = 2;
+    fCtx.strokeStyle = 'rgba(115, 70, 48, 0.42)';
+    fCtx.lineWidth = 1.8;
     fCtx.beginPath();
-    fCtx.arc(ex, ey - 2, 10.5, Math.PI * 1.15, Math.PI * 1.85);
+    fCtx.arc(ex, ey - 2, 11, Math.PI * 1.12, Math.PI * 1.88);
     fCtx.stroke();
 
-    // Sclera
-    fCtx.fillStyle = '#ffffff';
+    // Sclera with slight soft shadow rim
+    fCtx.fillStyle = '#fcfcfd';
     fCtx.beginPath();
-    fCtx.ellipse(ex, ey, 9.5, 11, 0, 0, Math.PI * 2);
+    fCtx.ellipse(ex, ey, 9.5, 10.2, 0, 0, Math.PI * 2);
     fCtx.fill();
-    fCtx.strokeStyle = 'rgba(25, 16, 12, 0.55)';
-    fCtx.lineWidth = 1.6;
+    fCtx.strokeStyle = 'rgba(30, 18, 14, 0.5)';
+    fCtx.lineWidth = 1.4;
     fCtx.stroke();
 
-    // Iris + Dark Pupil + Catchlight
-    fCtx.fillStyle = '#3b2618';
+    // Defined upper eyelash curve
+    fCtx.strokeStyle = '#18100d';
+    fCtx.lineWidth = 2.6;
+    fCtx.beginPath();
+    fCtx.ellipse(ex, ey, 9.6, 10.2, 0, Math.PI * 1.08, Math.PI * 1.92);
+    fCtx.stroke();
+
+    // Multi-tone realistic iris + dark pupil + specular catchlight
+    const irisGrad = fCtx.createRadialGradient(ex, ey + 1.2, 1.5, ex, ey + 0.5, 6.2);
+    irisGrad.addColorStop(0, '#5a3921');
+    irisGrad.addColorStop(0.65, '#3b2414');
+    irisGrad.addColorStop(1, '#1e120a');
+    fCtx.fillStyle = irisGrad;
     fCtx.beginPath();
     fCtx.arc(ex, ey + 0.5, 6.0, 0, Math.PI * 2);
     fCtx.fill();
 
-    fCtx.fillStyle = '#0f172a';
+    fCtx.fillStyle = '#0b1120';
     fCtx.beginPath();
-    fCtx.arc(ex, ey + 0.5, 3.2, 0, Math.PI * 2);
+    fCtx.arc(ex, ey + 0.5, 3.0, 0, Math.PI * 2);
     fCtx.fill();
 
-    fCtx.fillStyle = '#ffffff';
+    // Primary and secondary catchlights
+    fCtx.fillStyle = 'rgba(255, 255, 255, 0.94)';
     fCtx.beginPath();
-    fCtx.arc(ex - 2.2, ey - 2.2, 2.2, 0, Math.PI * 2);
+    fCtx.arc(ex - 2.1, ey - 2.1, 2.0, 0, Math.PI * 2);
+    fCtx.fill();
+    fCtx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    fCtx.beginPath();
+    fCtx.arc(ex + 2.0, ey + 2.2, 0.9, 0, Math.PI * 2);
     fCtx.fill();
   };
-  drawEye(cx - 21, cy - 7);
-  drawEye(cx + 21, cy - 7);
+  drawEye(cx - 21, cy - 7, true);
+  drawEye(cx + 21, cy - 7, false);
 
-  // Subtle nose bridge & nostril shading
-  fCtx.strokeStyle = 'rgba(125, 72, 48, 0.42)';
-  fCtx.lineWidth = 2.6;
+  // Subtle nose bridge & natural nostril tip shadow
+  fCtx.strokeStyle = 'rgba(115, 68, 45, 0.25)';
+  fCtx.lineWidth = 2.2;
   fCtx.beginPath();
-  fCtx.arc(cx, cy + 9, 4.2, 0.18 * Math.PI, 0.82 * Math.PI);
+  fCtx.moveTo(cx - 1.5, cy - 2);
+  fCtx.quadraticCurveTo(cx - 2.5, cy + 5, cx - 1, cy + 8);
   fCtx.stroke();
 
-  // Warm lips & smile
-  fCtx.strokeStyle = '#9a3412';
-  fCtx.lineWidth = 3.8;
+  fCtx.strokeStyle = 'rgba(120, 68, 44, 0.45)';
+  fCtx.lineWidth = 2.4;
+  fCtx.beginPath();
+  fCtx.arc(cx, cy + 9, 4.4, 0.2 * Math.PI, 0.8 * Math.PI);
+  fCtx.stroke();
+
+  // Natural upper/lower lip shading with gentle friendly smile
+  fCtx.fillStyle = 'rgba(190, 92, 86, 0.24)';
+  fCtx.beginPath();
+  fCtx.ellipse(cx, cy + 21.5, 11.5, 4.5, 0, 0, Math.PI * 2);
+  fCtx.fill();
+
+  fCtx.strokeStyle = '#9c4036';
+  fCtx.lineWidth = 3.2;
   fCtx.lineCap = 'round';
   fCtx.beginPath();
-  fCtx.arc(cx, cy + 19, 14, 0.18 * Math.PI, 0.82 * Math.PI);
+  fCtx.arc(cx, cy + 17.5, 13.5, 0.22 * Math.PI, 0.78 * Math.PI);
   fCtx.stroke();
 
   const npcFaceMap = new THREE.CanvasTexture(faceCanvas);
   npcFaceMap.colorSpace = THREE.SRGBColorSpace;
   npcFaceMap.anisotropy = maxAnisotropy;
+
+  const buildExpressionFace = (kind: 'tired' | 'pain' | 'faint') => {
+    const [eCan, eCtx] = createCanvas(512, 256);
+    eCtx.fillStyle = '#ffffff';
+    eCtx.fillRect(0, 0, 512, 256);
+
+    const drawSweat = (sx: number, sy: number) => {
+      eCtx.fillStyle = '#38bdf8';
+      eCtx.beginPath();
+      eCtx.moveTo(sx, sy - 10);
+      eCtx.quadraticCurveTo(sx + 7, sy + 2, sx, sy + 9);
+      eCtx.quadraticCurveTo(sx - 7, sy + 2, sx, sy - 10);
+      eCtx.fill();
+      eCtx.fillStyle = '#e0f2fe';
+      eCtx.beginPath();
+      eCtx.arc(sx - 1.5, sy + 2, 2, 0, Math.PI * 2);
+      eCtx.fill();
+    };
+
+    if (kind === 'tired') {
+      // Dark under-eye circles
+      [-21, 21].forEach((ox) => {
+        eCtx.fillStyle = 'rgba(100, 72, 128, 0.28)';
+        eCtx.beginPath();
+        eCtx.ellipse(cx + ox, cy + 5, 11, 5.5, 0, 0, Math.PI * 2);
+        eCtx.fill();
+
+        // Droopy worried eyebrow
+        eCtx.strokeStyle = '#332014';
+        eCtx.lineWidth = 3.8;
+        eCtx.lineCap = 'round';
+        eCtx.beginPath();
+        eCtx.moveTo(cx + ox - 10, cy - 16);
+        eCtx.lineTo(cx + ox + 10, ox < 0 ? cy - 22 : cy - 22);
+        eCtx.stroke();
+
+        // Half-shut sleepy eyes
+        eCtx.fillStyle = '#ffffff';
+        eCtx.beginPath();
+        eCtx.ellipse(cx + ox, cy - 5, 9, 6, 0, 0, Math.PI);
+        eCtx.fill();
+        eCtx.fillStyle = '#1e293b';
+        eCtx.beginPath();
+        eCtx.arc(cx + ox, cy - 3.5, 3.8, 0, Math.PI * 2);
+        eCtx.fill();
+        eCtx.strokeStyle = '#1e1b18';
+        eCtx.lineWidth = 3.2;
+        eCtx.beginPath();
+        eCtx.moveTo(cx + ox - 10, cy - 6);
+        eCtx.quadraticCurveTo(cx + ox, cy - 2, cx + ox + 10, cy - 6);
+        eCtx.stroke();
+      });
+      drawSweat(cx + 39, cy - 24);
+      // Tired yawn / frown mouth
+      eCtx.strokeStyle = '#7c2d12';
+      eCtx.lineWidth = 3.6;
+      eCtx.lineCap = 'round';
+      eCtx.beginPath();
+      eCtx.arc(cx, cy + 28, 11, Math.PI * 1.18, Math.PI * 1.82);
+      eCtx.stroke();
+    } else if (kind === 'pain') {
+      // Flushed cheeks
+      [-34, 34].forEach((ox) => {
+        eCtx.fillStyle = 'rgba(239, 68, 68, 0.34)';
+        eCtx.beginPath();
+        eCtx.arc(cx + ox, cy + 16, 18, 0, Math.PI * 2);
+        eCtx.fill();
+      });
+      // Furrowed V-brows & squeezed > < eyes
+      eCtx.strokeStyle = '#27170e';
+      eCtx.lineWidth = 4.2;
+      eCtx.lineCap = 'round';
+      eCtx.lineJoin = 'round';
+      // Left brow + >
+      eCtx.beginPath();
+      eCtx.moveTo(cx - 30, cy - 22);
+      eCtx.lineTo(cx - 12, cy - 15);
+      eCtx.stroke();
+      eCtx.beginPath();
+      eCtx.moveTo(cx - 29, cy - 11);
+      eCtx.lineTo(cx - 15, cy - 6);
+      eCtx.lineTo(cx - 29, cy - 1);
+      eCtx.stroke();
+      // Right brow + <
+      eCtx.beginPath();
+      eCtx.moveTo(cx + 30, cy - 22);
+      eCtx.lineTo(cx + 12, cy - 15);
+      eCtx.stroke();
+      eCtx.beginPath();
+      eCtx.moveTo(cx + 29, cy - 11);
+      eCtx.lineTo(cx + 15, cy - 6);
+      eCtx.lineTo(cx + 29, cy - 1);
+      eCtx.stroke();
+      drawSweat(cx - 40, cy - 20);
+      // Wavy grimace mouth
+      eCtx.strokeStyle = '#7f1d1d';
+      eCtx.lineWidth = 4;
+      eCtx.beginPath();
+      eCtx.moveTo(cx - 15, cy + 21);
+      eCtx.quadraticCurveTo(cx - 7, cy + 14, cx, cy + 21);
+      eCtx.quadraticCurveTo(cx + 7, cy + 27, cx + 15, cy + 20);
+      eCtx.stroke();
+    } else {
+      // faint: pale blue tint + X X eyes + slack open mouth
+      [-21, 21].forEach((ox) => {
+        eCtx.fillStyle = 'rgba(148, 163, 184, 0.34)';
+        eCtx.beginPath();
+        eCtx.ellipse(cx + ox, cy + 3, 12, 7, 0, 0, Math.PI * 2);
+        eCtx.fill();
+
+        eCtx.strokeStyle = '#0f172a';
+        eCtx.lineWidth = 4.2;
+        eCtx.lineCap = 'round';
+        eCtx.beginPath();
+        eCtx.moveTo(cx + ox - 8, cy - 12);
+        eCtx.lineTo(cx + ox + 8, cy);
+        eCtx.moveTo(cx + ox + 8, cy - 12);
+        eCtx.lineTo(cx + ox - 8, cy);
+        eCtx.stroke();
+      });
+      drawSweat(cx + 38, cy - 22);
+      // Dizzy open 'o' mouth
+      eCtx.fillStyle = '#7f1d1d';
+      eCtx.beginPath();
+      eCtx.ellipse(cx, cy + 22, 8, 9, 0, 0, Math.PI * 2);
+      eCtx.fill();
+    }
+
+    const tex = new THREE.CanvasTexture(eCan);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = maxAnisotropy;
+    return tex;
+  };
+
+  const npcFaceTiredMap = buildExpressionFace('tired');
+  const npcFacePainMap = buildExpressionFace('pain');
+  const npcFaceFaintMap = buildExpressionFace('faint');
 
   const clothHeights = new Float32Array(128 * 128);
   for (let y = 0; y < 128; y++) {
@@ -804,6 +973,9 @@ export function getProceduralTextures(
     foliageLeafMap,
     foliageLeafAlphaMap,
     npcFaceMap,
+    npcFaceTiredMap,
+    npcFacePainMap,
+    npcFaceFaintMap,
     npcClothNormalMap,
     petFaceMap,
     rainStreakMap,

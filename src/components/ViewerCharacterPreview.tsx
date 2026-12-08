@@ -11,7 +11,13 @@ import {
   PetChoice,
   WearableAccessoryId,
 } from '../types/game';
-import { BONE_INDEX, createHeldPropGroup, createSkinnedCharacter, pickCharacterPresetId, SkinnedCharacterHandle } from '../engine/characters';
+import {
+  applyHeldItemToCharacter,
+  createHeldPropGroup,
+  createSkinnedCharacter,
+  pickCharacterPresetId,
+  SkinnedCharacterHandle,
+} from '../engine/characters';
 import { createCustomGlbCharacterHandle, disposeObjectHierarchy } from '../engine/customGlbCharacter';
 
 export interface ViewerCharacterPreviewProps {
@@ -151,6 +157,8 @@ export const ViewerCharacterPreview: React.FC<ViewerCharacterPreviewProps> = ({
 
   const poseRef = useRef<CharacterAnimAction>('idle');
   poseRef.current = pose;
+  const heldItemRef = useRef<HeldItemType>('none');
+  heldItemRef.current = heldItem;
 
   useEffect(() => {
     if (externalPose?.action) {
@@ -317,26 +325,13 @@ export const ViewerCharacterPreview: React.FC<ViewerCharacterPreviewProps> = ({
         } else {
           stateRef.characterHandle.group.position.y = 0;
         }
-        if (stateRef.heldGroup) {
-          const rightForearm = !stateRef.isCustomAvatar
-            ? stateRef.characterHandle.skinnedMesh?.skeleton?.bones?.[BONE_INDEX.forearmR]
-            : undefined;
-          if (rightForearm) {
-            stateRef.characterHandle.group.updateMatrixWorld(true);
-            stateRef.heldGroup.position
-              .set(0, -0.24, 0.03)
-              .applyMatrix4(rightForearm.matrixWorld);
-            rightForearm.getWorldQuaternion(stateRef.heldGroup.quaternion);
-            stateRef.heldGroup.scale.setScalar(stateRef.characterHandle.group.scale.x);
-          } else {
-            stateRef.heldGroup.position.set(
-              stateRef.characterHandle.group.position.x + 0.28,
-              0.94,
-              stateRef.characterHandle.group.position.z + 0.16,
-            );
-            stateRef.heldGroup.rotation.set(0, 0, 0);
-            stateRef.heldGroup.scale.setScalar(1);
-          }
+        if (stateRef.heldGroup && heldItemRef.current !== 'none') {
+          applyHeldItemToCharacter(
+            stateRef.characterHandle,
+            stateRef.heldGroup,
+            targetAct,
+            heldItemRef.current,
+          );
         }
       }
 

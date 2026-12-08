@@ -1,19 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  Battery,
   Check,
   Coins,
   Compass,
   Eye,
   Flame,
   Gift,
+  GripVertical,
+  Hand,
+  HeartPulse,
   Lock,
   LogOut,
   MessageSquare,
+  RotateCcw,
   Send,
   Shirt,
   Sparkles,
   Ticket,
   User,
+  Utensils,
   Zap,
 } from 'lucide-react';
 import { BUILDING_MAP } from '../data/catalog';
@@ -29,8 +36,9 @@ import {
 } from '../data/cosmetics';
 import { inputBridge } from '../engine/inputBridge';
 import { useDeviceProfile } from '../hooks/useDeviceProfile';
+import { useDraggableHud } from '../hooks/useDraggableHud';
 import { useTikTokLive } from '../hooks/useTikTokLive';
-import { useParkStore } from '../store/useParkStore';
+import { getNpcLivingNeedsPercent, useParkStore } from '../store/useParkStore';
 import { AgeGroup, CustomGlbAvatar, GenderType, PetSpecies } from '../types/game';
 import { ViewerCharacterPreview } from './ViewerCharacterPreview';
 
@@ -79,6 +87,7 @@ export const PlayerModeHud: React.FC = () => {
   const buildings = useParkStore((s) => s.buildings);
   const cosmeticPrices = useParkStore((s) => s.cosmeticPrices);
   const followTarget = useParkStore((s) => s.followTarget);
+  const playerHandsFree = useParkStore((s) => s.playerHandsFree);
   const exitPlayerMode = useParkStore((s) => s.exitPlayerMode);
   const setFollowTarget = useParkStore((s) => s.setFollowTarget);
   const triggerNpcAction = useParkStore((s) => s.triggerNpcAction);
@@ -89,6 +98,14 @@ export const PlayerModeHud: React.FC = () => {
   const updatePlayerAppearance = useParkStore((s) => s.updatePlayerAppearance);
   const selectOrBuyPlayerCosmetic = useParkStore((s) => s.selectOrBuyPlayerCosmetic);
   const selectPlayerCustomAvatar = useParkStore((s) => s.selectPlayerCustomAvatar);
+  const togglePlayerHandsFree = useParkStore((s) => s.togglePlayerHandsFree);
+  const consumePlayerHeldItem = useParkStore((s) => s.consumePlayerHeldItem);
+  const goToNearestNeedVenue = useParkStore((s) => s.goToNearestNeedVenue);
+  const reviveFaintedPlayer = useParkStore((s) => s.reviveFaintedPlayer);
+
+  const identityDrag = useDraggableHud({ storageKey: 'park_player_hud_identity_v1' });
+  const needsDrag = useDraggableHud({ storageKey: 'park_player_hud_needs_v1' });
+  const controlsDrag = useDraggableHud({ storageKey: 'park_player_hud_controls_v1' });
 
   const playerNpc = useMemo(
     () => (activePlayerNpcId !== null ? npcs.find((n) => n.id === activePlayerNpcId) ?? null : null),
@@ -236,28 +253,48 @@ export const PlayerModeHud: React.FC = () => {
       playerNpc.state === 'resting' ||
       playerNpc.state === 'photo');
 
-  const statusLabel =
-    playerNpc.state === 'riding'
-      ? `Đang chơi ${activeTargetName || 'trò chơi'}`
-      : playerNpc.state === 'eating'
-        ? activeTargetName
-          ? `Đang thưởng thức tại ${activeTargetName}`
-          : 'Đang ăn uống'
-        : playerNpc.state === 'shopping'
-          ? activeTargetName
-            ? `Đang tham quan ${activeTargetName}`
-            : 'Đang mua sắm'
-          : playerNpc.state === 'resting' || playerNpc.animAction === 'sit'
-            ? activeTargetName
-              ? `Đang ngồi tại ${activeTargetName}`
-              : 'Đang ngồi nghỉ'
-            : playerNpc.state === 'photo'
+  const energyPct = Math.max(0, Math.min(100, Math.round(playerNpc.energy ?? 100)));
+  const livingPct = getNpcLivingNeedsPercent(playerNpc);
+  const isEnergyLow = energyPct < 25;
+  const isLivingLow = livingPct < 25;
+  const isFainted = Boolean(playerNpc.isFainted);
+  const isYielding = Boolean(playerNpc.isYieldingVehicle);
+  const canConsumeHeld =
+    playerNpc.heldItem === 'ice_cream' ||
+    playerNpc.heldItem === 'drink' ||
+    playerNpc.heldItem === 'coffee' ||
+    playerNpc.heldItem === 'popcorn' ||
+    playerNpc.heldItem === 'food_tray';
+
+  const statusLabel = isFainted
+    ? 'Đang bị xỉu — Cần hồi sức!'
+    : isYielding
+      ? 'Đang nhường xe / đoàn diễu binh'
+      : playerNpc.animAction === 'sleep' && (playerNpc.animTimer ?? 0) > 0
+        ? 'Đang ngủ (+5 năng lượng/s)'
+        : playerNpc.animAction === 'lie' && (playerNpc.animTimer ?? 0) > 0
+          ? 'Đang nằm nghỉ (+2 năng lượng/s)'
+          : playerNpc.state === 'riding'
+            ? `Đang chơi ${activeTargetName || 'trò chơi'}`
+            : playerNpc.state === 'eating'
               ? activeTargetName
-                ? `Đang chụp ảnh tại ${activeTargetName}`
-                : 'Đang chụp ảnh'
-              : playerNpc.animAction === 'run'
-                ? 'Đang chạy'
-                : 'Đang đi dạo';
+                ? `Đang thưởng thức tại ${activeTargetName}`
+                : 'Đang ăn uống'
+              : playerNpc.state === 'shopping'
+                ? activeTargetName
+                  ? `Đang tham quan ${activeTargetName}`
+                  : 'Đang mua sắm'
+                : playerNpc.state === 'resting' || playerNpc.animAction === 'sit'
+                  ? activeTargetName
+                    ? `Đang ngồi tại ${activeTargetName}`
+                    : 'Đang ngồi nghỉ (+1/s)'
+                  : playerNpc.state === 'photo'
+                    ? activeTargetName
+                      ? `Đang chụp ảnh tại ${activeTargetName}`
+                      : 'Đang chụp ảnh'
+                    : playerNpc.animAction === 'run'
+                      ? 'Đang chạy'
+                      : 'Đang đi dạo';
 
   const handleChatSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -270,12 +307,19 @@ export const PlayerModeHud: React.FC = () => {
 
   return (
     <>
-      {/* Top-Left Player Identity & Top-Right View Controls */}
+      {/* Top Row: Draggable Player Identity, Dual Energy/Living Needs Bars & View/Hands-Free Controls */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-0 z-20 flex items-start justify-between gap-2 p-2.5 sm:p-3.5"
+        className="pointer-events-none fixed inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-2.5 sm:p-3.5"
         style={{ paddingTop: 'max(10px, env(safe-area-inset-top, 10px))' }}
       >
-        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-white/15 bg-[#090e1a]/92 px-3 py-2 shadow-2xl">
+        {/* Left: Player Identity Card */}
+        <div
+          {...identityDrag.dragProps}
+          style={identityDrag.dragStyle}
+          title="Kéo khoảng trống để di chuyển tự do"
+          className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-white/15 bg-[#090e1a]/92 px-3 py-2 shadow-2xl cursor-grab active:cursor-grabbing"
+        >
+          <GripVertical className="h-3.5 w-3.5 text-slate-500 shrink-0 -ml-1" aria-hidden="true" />
           <div
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15"
             style={{ backgroundColor: hexCss(playerNpc.shirtColor) }}
@@ -291,9 +335,21 @@ export const PlayerModeHud: React.FC = () => {
                 <Coins className="h-3.5 w-3.5 shrink-0" />
                 ${playerNpc.cash.toLocaleString()}
               </span>
+              {identityDrag.hasMoved && (
+                <button
+                  type="button"
+                  onClick={identityDrag.resetOffset}
+                  title="Đặt lại vị trí"
+                  className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-cyan-300"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-2 text-[11px] text-slate-300 truncate">
-              <span className="truncate">{statusLabel}</span>
+              <span className={`truncate ${isFainted ? 'text-rose-300 font-semibold' : isYielding ? 'text-cyan-300 font-semibold' : ''}`}>
+                {statusLabel}
+              </span>
               <span className="shrink-0 font-mono-num text-emerald-300">
                 · Ở {playerNpc.watchSeconds ?? 0}s (+8 xu/5s)
               </span>
@@ -301,7 +357,181 @@ export const PlayerModeHud: React.FC = () => {
           </div>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-1.5">
+        {/* Center: Top Dual Status Bars — Năng lượng & Sinh hoạt + Quick Suggestions */}
+        <div
+          {...needsDrag.dragProps}
+          style={needsDrag.dragStyle}
+          title="Kéo khoảng trống để di chuyển tự do"
+          className={`pointer-events-auto flex w-full max-w-[440px] flex-col gap-1.5 rounded-2xl border px-3 py-2 shadow-2xl cursor-grab active:cursor-grabbing ${
+            isFainted || isEnergyLow || isLivingLow
+              ? 'border-rose-500/70 bg-[#1a0a12]/94'
+              : 'border-white/15 bg-[#090e1a]/92'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <GripVertical className="h-3.5 w-3.5 text-slate-500 shrink-0 -ml-1" aria-hidden="true" />
+            <div className="grid flex-1 grid-cols-2 gap-2.5">
+              {/* Bar 1: Năng lượng */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-semibold">
+                  <span className={`flex items-center gap-1 ${isEnergyLow ? 'text-rose-300 animate-pulse' : 'text-cyan-200'}`}>
+                    <Battery className="h-3.5 w-3.5 shrink-0" />
+                    Năng lượng
+                  </span>
+                  <span className={`font-mono-num font-bold ${isEnergyLow ? 'text-rose-400' : energyPct < 50 ? 'text-amber-300' : 'text-cyan-300'}`}>
+                    {energyPct}%
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      isEnergyLow
+                        ? 'bg-rose-500 animate-pulse'
+                        : energyPct < 50
+                          ? 'bg-amber-400'
+                          : 'bg-cyan-400'
+                    }`}
+                    style={{ width: `${energyPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Bar 2: Sinh hoạt */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-semibold">
+                  <span className={`flex items-center gap-1 ${isLivingLow ? 'text-rose-300 animate-pulse' : 'text-emerald-200'}`}>
+                    <Utensils className="h-3.5 w-3.5 shrink-0" />
+                    Sinh hoạt
+                  </span>
+                  <span className={`font-mono-num font-bold ${isLivingLow ? 'text-rose-400' : livingPct < 50 ? 'text-amber-300' : 'text-emerald-300'}`}>
+                    {livingPct}%
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      isLivingLow
+                        ? 'bg-rose-500 animate-pulse'
+                        : livingPct < 50
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-400'
+                    }`}
+                    style={{ width: `${livingPct}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {needsDrag.hasMoved && (
+              <button
+                type="button"
+                onClick={needsDrag.resetOffset}
+                title="Đặt lại vị trí thanh trạng thái"
+                className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-cyan-300"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Red Need Alerts & Actionable Suggestions */}
+          {!isFainted && (isEnergyLow || isLivingLow) && (
+            <div className="flex flex-wrap items-center gap-1 border-t border-rose-500/30 pt-1.5 text-[10px]">
+              <span className="flex items-center gap-1 font-bold text-rose-300 mr-1">
+                <AlertTriangle className="h-3 w-3 shrink-0" />
+                {isEnergyLow && isLivingLow
+                  ? 'Sắp kiệt sức & đói/vệ sinh!'
+                  : isEnergyLow
+                    ? 'Cạn năng lượng! Nghỉ ngay:'
+                    : 'Cần ăn uống / vệ sinh:'}
+              </span>
+              {isEnergyLow && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => triggerNpcAction(playerNpc.id, 'sit')}
+                    className="rounded-md bg-cyan-500/20 px-1.5 py-0.5 font-semibold text-cyan-200 hover:bg-cyan-500/35"
+                  >
+                    Ngồi +1
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerNpcAction(playerNpc.id, 'lie')}
+                    className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-semibold text-sky-200 hover:bg-sky-500/35"
+                  >
+                    Nằm +2
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => triggerNpcAction(playerNpc.id, 'sleep')}
+                    className="rounded-md bg-indigo-500/25 px-1.5 py-0.5 font-semibold text-indigo-200 hover:bg-indigo-500/40"
+                  >
+                    Ngủ +5
+                  </button>
+                </>
+              )}
+              {isLivingLow && (
+                <>
+                  {canConsumeHeld && (
+                    <button
+                      type="button"
+                      onClick={() => consumePlayerHeldItem()}
+                      className="rounded-md bg-amber-500/25 px-1.5 py-0.5 font-semibold text-amber-200 hover:bg-amber-500/40"
+                    >
+                      Dùng đồ cầm
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => goToNearestNeedVenue('food')}
+                    className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-semibold text-emerald-200 hover:bg-emerald-500/35"
+                  >
+                    Tới quán ăn
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => goToNearestNeedVenue('restroom')}
+                    className="rounded-md bg-teal-500/20 px-1.5 py-0.5 font-semibold text-teal-200 hover:bg-teal-500/35"
+                  >
+                    Nhà vệ sinh
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          {isYielding && !isFainted && (
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold text-cyan-300">
+              <Hand className="h-3 w-3 shrink-0" />
+              <span>Chế độ rảnh tay đang tự nhường đường xe / đoàn diễu binh</span>
+            </div>
+          )}
+        </div>
+
+        {/* Right: Hands-Free Yielding Toggle, Camera View & Exit */}
+        <div
+          {...controlsDrag.dragProps}
+          style={controlsDrag.dragStyle}
+          title="Kéo khoảng trống để di chuyển tự do"
+          className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-white/10 bg-[#090e1a]/75 p-1 shadow-xl cursor-grab active:cursor-grabbing"
+        >
+          <GripVertical className="h-3.5 w-3.5 text-slate-500 shrink-0 ml-0.5" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => togglePlayerHandsFree()}
+            className={`flex min-h-[40px] items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              playerHandsFree
+                ? isYielding
+                  ? 'border-amber-400 bg-amber-500/25 text-amber-200 animate-pulse'
+                  : 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                : 'border-white/15 bg-slate-900/90 text-slate-300 hover:text-white'
+            }`}
+            title="Chế độ Rảnh tay: Tự động nhường đường cho xe & đoàn diễu binh"
+          >
+            <Hand className="h-4 w-4 shrink-0" />
+            <span className="hidden md:inline">{playerHandsFree ? 'Rảnh tay: Bật' : 'Rảnh tay: Tắt'}</span>
+          </button>
+
           <button
             type="button"
             onClick={toggleCameraView}
@@ -320,8 +550,45 @@ export const PlayerModeHud: React.FC = () => {
             <LogOut className="h-4 w-4 shrink-0" />
             <span>Thoát</span>
           </button>
+          {controlsDrag.hasMoved && (
+            <button
+              type="button"
+              onClick={controlsDrag.resetOffset}
+              title="Đặt lại vị trí"
+              className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-cyan-300"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Fainted Recovery Banner */}
+      {isFainted && (
+        <div className="pointer-events-none fixed inset-x-0 top-28 z-30 flex justify-center px-4">
+          <div className="pointer-events-auto flex max-w-md flex-col items-center gap-2 rounded-2xl border border-rose-500/80 bg-[#1a0810]/96 px-5 py-4 text-center shadow-2xl">
+            <div className="flex items-center gap-2 text-sm font-bold text-rose-300">
+              <HeartPulse className="h-5 w-5 animate-pulse" />
+              <span>
+                {playerNpc.faintedReason === 'energy'
+                  ? 'Bạn đã bị xỉu vì kiệt Năng lượng!'
+                  : 'Bạn đã bị xỉu vì cạn chỉ số Sinh hoạt!'}
+              </span>
+            </div>
+            <p className="text-xs text-slate-300">
+              Nhân viên y tế công viên đang hỗ trợ hồi sức, hoặc bấm nút bên dưới để đứng dậy ngay.
+            </p>
+            <button
+              type="button"
+              onClick={reviveFaintedPlayer}
+              className="flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-500 px-5 text-xs font-extrabold text-slate-950 shadow-lg hover:bg-emerald-400"
+            >
+              <HeartPulse className="h-4 w-4" />
+              Hồi sức ngay
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Bottom-Left Virtual Joystick & Sprint Button */}
       <div

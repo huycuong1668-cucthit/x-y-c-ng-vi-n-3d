@@ -27,12 +27,15 @@ import {
   Droplets,
   Box,
   Info,
+  GripVertical,
+  RotateCcw,
 } from 'lucide-react';
 import { BUILDING_CATALOG, BUILDING_MAP, PALETTE_SWATCHES } from '../data/catalog';
 import { useBuildingThumbnail } from '../engine/thumbnails';
 import { useParkStore } from '../store/useParkStore';
 import { BuildingCategory, MaterialFinish } from '../types/game';
 import { useDeviceProfile } from '../hooks/useDeviceProfile';
+import { useDraggableHud } from '../hooks/useDraggableHud';
 
 interface BottomDockProps {
   onOpenModal: (tab: 'economy' | 'staff' | 'zones' | 'quests' | 'saves') => void;
@@ -89,6 +92,7 @@ const BuildingThumb3D: React.FC<{
 
 export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpenChange }) => {
   const { isCompactLayout, isPhone } = useDeviceProfile();
+  const dockDrag = useDraggableHud({ storageKey: 'park_hud_bottom_dock_v1' });
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.innerWidth < 1024;
@@ -183,8 +187,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpe
   if (isCompactLayout && collapsed) {
     return (
       <div
-        className="pointer-events-none fixed left-1/2 z-20 -translate-x-1/2 flex w-[min(640px,96vw)] flex-col items-center gap-1.5"
-        style={{ bottom: 'max(8px, env(safe-area-inset-bottom, 8px))' }}
+        className="pointer-events-none fixed left-1/2 z-20 flex w-[min(640px,96vw)] flex-col items-center gap-1.5"
+        style={{
+          bottom: 'max(8px, env(safe-area-inset-bottom, 8px))',
+          transform: `translate3d(calc(-50% + ${dockDrag.offset.x}px), ${dockDrag.offset.y}px, 0)`,
+        }}
       >
         {/* Compact Path / Paint context strip when active */}
         {(toolMode === 'path' || toolMode === 'paint') && (
@@ -218,7 +225,21 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpe
           </div>
         )}
 
-        <div className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#090e1a]/94 px-2 py-1.5 shadow-2xl backdrop-blur-md">
+        <div
+          {...dockDrag.dragProps}
+          className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-white/15 bg-[#090e1a]/94 px-2 py-1.5 shadow-2xl backdrop-blur-md cursor-grab active:cursor-grabbing"
+        >
+          <GripVertical className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+          {dockDrag.hasMoved && (
+            <button
+              type="button"
+              onClick={dockDrag.resetOffset}
+              title="Đặt lại vị trí thanh xây dựng"
+              className="flex min-h-[36px] min-w-[28px] items-center justify-center rounded-lg bg-white/5 text-slate-300 hover:text-white"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setCollapsed(false)}
@@ -307,8 +328,11 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpe
 
   return (
     <div
-      className="pointer-events-none fixed left-1/2 z-20 -translate-x-1/2 w-[min(1080px,96vw)] flex flex-col items-center gap-2"
-      style={{ bottom: 'max(10px, env(safe-area-inset-bottom, 10px))' }}
+      className="pointer-events-none fixed left-1/2 z-20 w-[min(1080px,96vw)] flex flex-col items-center gap-2"
+      style={{
+        bottom: 'max(10px, env(safe-area-inset-bottom, 10px))',
+        transform: `translate3d(calc(-50% + ${dockDrag.offset.x}px), ${dockDrag.offset.y}px, 0)`,
+      }}
     >
       {/* Compact 3D Building Tooltip (shown ONLY while hovering a product card with mouse, or explicit mobile Info tap) */}
       {!collapsed && previewDef && (
@@ -513,20 +537,42 @@ export const BottomDock: React.FC<BottomDockProps> = ({ onOpenModal, onDrawerOpe
         </div>
       )}
 
-      {/* Collapse Toggle Handle */}
-      <button
-        onClick={() => setCollapsed(!collapsed)}
-        className={`pointer-events-auto flex items-center gap-1.5 rounded-t-lg border border-b-0 border-white/10 bg-[#090e1a]/92 px-4 text-xs font-medium text-slate-300 hover:text-white transition-colors ${
-          isCompactLayout ? 'min-h-[38px]' : 'py-1 text-[11px]'
-        }`}
+      {/* Collapse Toggle Handle + Drag Handle */}
+      <div
+        {...dockDrag.dragProps}
+        title="Kéo để di chuyển bảng điều khiển tự do"
+        className="pointer-events-auto flex items-center gap-1 rounded-t-lg border border-b-0 border-white/10 bg-[#090e1a]/92 px-2 cursor-grab active:cursor-grabbing"
       >
-        {collapsed ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-        <span>{collapsed ? 'Mở bảng điều khiển' : isCompactLayout ? 'Thu gọn bảng xây' : 'Thu gọn (H)'}</span>
-      </button>
+        <GripVertical className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+        <button
+          onClick={() => setCollapsed(!collapsed)}
+          className={`flex items-center gap-1.5 px-2 text-xs font-medium text-slate-300 hover:text-white transition-colors ${
+            isCompactLayout ? 'min-h-[38px]' : 'py-1 text-[11px]'
+          }`}
+        >
+          {collapsed ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          <span>{collapsed ? 'Mở bảng điều khiển' : isCompactLayout ? 'Thu gọn bảng xây' : 'Thu gọn (H)'}</span>
+        </button>
+        {dockDrag.hasMoved && (
+          <button
+            type="button"
+            onClick={dockDrag.resetOffset}
+            title="Đặt lại vị trí thanh công cụ"
+            className="rounded p-1 text-slate-400 hover:bg-white/10 hover:text-amber-300"
+          >
+            <RotateCcw className="w-3 h-3" />
+          </button>
+        )}
+      </div>
 
       {/* Main Dock Container */}
       {!collapsed && (
-        <div className="pointer-events-auto w-full rounded-2xl border border-white/10 bg-[#090e1a]/94 p-2.5 sm:p-3 shadow-2xl backdrop-blur-md">
+        <div
+          {...dockDrag.dragProps}
+          className={`pointer-events-auto w-full rounded-2xl border border-white/10 bg-[#090e1a]/94 p-2.5 sm:p-3 shadow-2xl backdrop-blur-md cursor-grab active:cursor-grabbing ${
+            dockDrag.isDragging ? 'ring-1 ring-amber-400/50 select-none' : ''
+          }`}
+        >
           {/* Top Row: Scrollable Category Tabs + Tools + Management Buttons */}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b border-white/10">
             {/* Building Categories with Distinct Icons */}

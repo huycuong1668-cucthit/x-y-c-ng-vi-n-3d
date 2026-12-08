@@ -12,7 +12,9 @@ import {
   LiveGiftCatalogItem,
   LiveRoomConfig,
   LiveViewerProfile,
+  PeerUpdateTuple,
   PetChoice,
+  SyncWorldBuilding,
   TikTokLiveStatus,
 } from '../types/game';
 
@@ -23,7 +25,7 @@ const DEFAULT_CONFIG: LiveRoomConfig = {
   diamondsToGameCoins: 50,
   diamondsToParkCash: 25,
   welcomeCoins: 100,
-  maxLiveViewers: 60,
+  maxLiveViewers: 500,
 };
 
 const DEFAULT_GIFT_CATALOG: LiveGiftCatalogItem[] = [
@@ -121,6 +123,7 @@ export const TikTokLiveProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const wsRef = useRef<WebSocket | null>(null);
   const hostTokenRef = useRef<string>('');
   const lastParkSigRef = useRef<string>('');
+  const lastWorldSigRef = useRef<string>('');
 
   const sendWs = useCallback((payload: Record<string, unknown>) => {
     const ws = wsRef.current;
@@ -131,11 +134,36 @@ export const TikTokLiveProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     return false;
   }, []);
 
-  const buildAttractionSnapshot = useCallback((): { attractions: LiveAttractionInfo[]; parkTicketPrice: number } => {
+  const buildAttractionSnapshot = useCallback((): {
+    attractions: LiveAttractionInfo[];
+    parkTicketPrice: number;
+    worldSig: string;
+    buildings: SyncWorldBuilding[];
+  } => {
     const state = useParkStore.getState();
     const attractions: LiveAttractionInfo[] = [];
+    const worldBuildings: SyncWorldBuilding[] = [];
+    let bSig = '';
+
     for (const b of state.buildings) {
       const def = BUILDING_MAP.get(b.defId);
+      worldBuildings.push({
+        uid: b.uid,
+        defId: b.defId,
+        x: Math.round(b.x * 100) / 100,
+        z: Math.round(b.z * 100) / 100,
+        rotation: Math.round(b.rotation * 1000) / 1000,
+        scale: b.scale,
+        primaryColor: b.primaryColor,
+        accentColor: b.accentColor,
+        materialFinish: b.materialFinish,
+        level: b.level,
+        ticketPrice: Math.max(0, Math.round(b.ticketPrice || 0)),
+        isOpen: Boolean(b.isOpen),
+        queueCount: b.queueCount,
+      });
+      bSig += `${b.uid}:${b.x.toFixed(1)}:${b.z.toFixed(1)}:${b.rotation.toFixed(2)}:${b.scale}:${b.primaryColor}:${b.accentColor}:${b.materialFinish}:${b.level}:${b.isOpen ? 1 : 0}:${Math.round(b.ticketPrice)};`;
+
       if (!def) continue;
       if (def.category === 'infrastructure' || def.category === 'decor') continue;
       if (b.defId === 'main_gate' || b.defId.startsWith('parking_')) continue;
@@ -150,23 +178,42 @@ export const TikTokLiveProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         capacity: def.capacity,
       });
     }
-    return { attractions, parkTicketPrice: state.parkTicketPrice };
+
+    const pSig = state.paths.map((p) => `${p.key}:${p.style}`).join(',');
+    const timeBucket = Math.round(state.timeOfDay * 4);
+    const worldSig = `${state.parkName}|${state.parkTicketPrice}|${state.weather}|${timeBucket}|${bSig}|${pSig}`;
+
+    return { attractions, parkTicketPrice: state.parkTicketPrice, worldSig, buildings: worldBuildings };
   }, []);
 
   const syncParkToServer = useCallback(
     (force = false) => {
       if (!hostTokenRef.current) return;
-      const { attractions, parkTicketPrice } = buildAttractionSnapshot();
+      const state = useParkStore.getState();
+      const { attractions, parkTicketPrice, worldSig, buildings } = buildAttractionSnapshot();
       const sig = `${parkTicketPrice}|${attractions
         .map((a) => `${a.uid}:${a.ticketPrice}:${a.isOpen ? 1 : 0}:${a.queueCount}`)
         .join(',')}`;
-      if (!force && sig === lastParkSigRef.current) return;
+      const worldChanged = force || worldSig !== lastWorldSigRef.current;
+      if (!force && sig === lastParkSigRef.current && !worldChanged) return;
       lastParkSigRef.current = sig;
+      if (worldChanged) lastWorldSigRef.current = worldSig;
       sendWs({
         type: 'host:sync_park',
         hostToken: hostTokenRef.current,
         attractions,
         parkTicketPrice,
+        ...(worldChanged
+          ? {
+              world: {
+                parkName: state.parkName,
+                weather: state.weather,
+                timeOfDay: state.timeOfDay,
+                buildings,
+                paths: state.paths,
+              },
+            }
+          : {}),
       });
     },
     [buildAttractionSnapshot, sendWs],
@@ -258,6 +305,8 @@ export const TikTokLiveProvider: React.FC<{ children: React.ReactNode }> = ({ ch
           store.upsertLiveViewer(msg.viewer as LiveViewerProfile);
         } else if (type === 'viewer:remove' && typeof msg.viewerKey === 'string') {
           store.removeLiveViewer(msg.viewerKey);
+        } else if (type === 'viewer:positions' && Array.isArray(msg.updates)) {
+          store.syncLiveViewerPositions(msg.updates as PeerUpdateTuple[]);
         } else if (type === 'viewer:move' && typeof msg.viewerKey === 'string') {
           store.applyLiveViewerMove(
             msg.viewerKey,
@@ -571,6 +620,14 @@ export const TikTokLiveProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     [roomId],
   );
 
+  const prevLiveConnectedRef = useRef(status.connected);
+  useEffect(() => {
+    if (prevLiveConnectedRef.current !== status.connected) {
+      prevLiveConnectedRef.current = status.connected;
+      useParkStore.getState().setLiveRoomActive(status.connected);
+    }
+  }, [status.connected]);
+
   const changeRoomId = useCallback((nextRoomId: string) => {
     const clean = sanitizeRoomId(nextRoomId);
     try {
@@ -580,18 +637,19 @@ export const TikTokLiveProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
     hostTokenRef.current = '';
     lastParkSigRef.current = '';
+    lastWorldSigRef.current = '';
     setCustomAvatars([]);
     setRoomId(clean);
   }, []);
 
   const viewerShareUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/?viewer=1&room=${encodeURIComponent(roomId)}`;
+    return `${window.location.origin}/visit?room=${encodeURIComponent(roomId)}`;
   }, [roomId]);
 
   const viewerQuickJoinUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/?viewer=1&room=${encodeURIComponent(roomId)}&auto=1`;
+    return `${window.location.origin}/visit?room=${encodeURIComponent(roomId)}&auto=1`;
   }, [roomId]);
 
   const value = useMemo<TikTokLiveContextValue>(

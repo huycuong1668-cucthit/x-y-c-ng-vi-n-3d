@@ -35,10 +35,15 @@ import {
   Flag,
   Sparkles,
   Radio,
+  GripVertical,
+  RotateCcw,
+  UserPlus,
+  EyeOff,
 } from 'lucide-react';
 import { useParkStore } from '../store/useParkStore';
 import { CameraMode, GraphicsQuality, HeatmapMode, WeatherType } from '../types/game';
 import { useDeviceProfile } from '../hooks/useDeviceProfile';
+import { useDraggableHud } from '../hooks/useDraggableHud';
 import { useTikTokLive } from '../hooks/useTikTokLive';
 import { inputBridge } from '../engine/inputBridge';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -68,6 +73,8 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal, onOpenTikTok, onEnt
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [audioMixerOpen, setAudioMixerOpen] = useState(false);
   const [liveFps, setLiveFps] = useState(inputBridge.liveFps);
+  const mainBarDrag = useDraggableHud({ storageKey: 'park_hud_main_v1' });
+  const statsBarDrag = useDraggableHud({ storageKey: 'park_hud_stats_v1' });
 
   useEffect(() => {
     return inputBridge.subscribe(() => {
@@ -80,9 +87,13 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal, onOpenTikTok, onEnt
   const xp = useParkStore((s) => s.xp);
   const reputation = useParkStore((s) => s.reputation);
   const satisfaction = useParkStore((s) => s.satisfaction);
+  const activePlayerNpcId = useParkStore((s) => s.activePlayerNpcId);
   const visitorCount = useParkStore((s) => s.npcs.length);
   const liveViewerCount = useParkStore((s) =>
     s.npcs.reduce((acc, n) => acc + (n.isLiveViewer ? 1 : 0), 0),
+  );
+  const virtualGuestCount = useParkStore((s) =>
+    s.npcs.reduce((acc, n) => acc + (!n.isLiveViewer && n.id !== s.activePlayerNpcId ? 1 : 0), 0),
   );
   const childCount = useParkStore((s) =>
     s.npcs.reduce((acc, n) => acc + (n.ageGroup === 'child' ? 1 : 0), 0),
@@ -107,6 +118,8 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal, onOpenTikTok, onEnt
   const followTarget = useParkStore((s) => s.followTarget);
   const parade = useParkStore((s) => s.parade);
   const fireworksActive = useParkStore((s) => s.fireworksActive);
+  const isLiveRoomActive = useParkStore((s) => s.isLiveRoomActive);
+  const virtualGuestQuota = useParkStore((s) => s.virtualGuestQuota);
   const claimableQuests = useParkStore((s) => s.quests.filter((q) => q.completed && !q.claimed).length);
 
   const setGameSpeed = useParkStore((s) => s.setGameSpeed);
@@ -122,6 +135,8 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal, onOpenTikTok, onEnt
   const cycleFollowCharacter = useParkStore((s) => s.cycleFollowCharacter);
   const launchParade = useParkStore((s) => s.launchParade);
   const toggleFireworks = useParkStore((s) => s.toggleFireworks);
+  const addVirtualGuests = useParkStore((s) => s.addVirtualGuests);
+  const setVirtualGuestQuota = useParkStore((s) => s.setVirtualGuestQuota);
 
   const weatherOptions: { id: WeatherType; label: string; icon: React.ReactNode }[] = [
     { id: 'sunny', label: 'Nắng', icon: <Sun className="w-3.5 h-3.5" /> },
@@ -639,89 +654,35 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal, onOpenTikTok, onEnt
   }
 
   return (
-    <header className="pointer-events-none fixed top-0 left-0 right-0 z-20 flex flex-wrap items-start justify-between gap-3 p-3.5">
-      {/* Left Cluster: Brand, Money, Level, Visitors, Satisfaction, Reputation, Utilities */}
-      <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-[#090e1a]/90 px-4 py-2.5 shadow-2xl">
-        <div className="flex items-center gap-2.5 pr-3 border-r border-white/10">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-400 font-display font-bold text-sm">
-            PE
-          </div>
-          <div>
-            <h1 className="font-display text-sm font-bold tracking-wide text-white leading-tight whitespace-nowrap">
-              PARK EMPIRE 3D
-            </h1>
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono-num">
-              <span>Cấp {level}</span>
-              <span aria-hidden="true">·</span>
-              <span>{xp} XP</span>
-            </div>
-          </div>
+    <header className="pointer-events-none fixed top-0 left-0 right-0 z-20 flex flex-col items-start gap-2 p-3.5">
+      {/* Row 1 (TOP): Main Control Toolbar — freely draggable */}
+      <div
+        {...mainBarDrag.dragProps}
+        style={mainBarDrag.dragStyle}
+        title="Kéo khoảng trống trên thanh để di chuyển tự do"
+        className={`pointer-events-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#090e1a]/90 px-3 py-2 shadow-2xl cursor-grab active:cursor-grabbing ${
+          mainBarDrag.isDragging ? 'ring-1 ring-cyan-400/50 select-none' : ''
+        }`}
+      >
+        <div className="flex items-center gap-1 text-slate-500">
+          <GripVertical className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          {mainBarDrag.hasMoved && (
+            <button
+              type="button"
+              onClick={mainBarDrag.resetOffset}
+              title="Đặt lại vị trí thanh chính"
+              className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-cyan-300"
+            >
+              <RotateCcw className="w-3 h-3" />
+            </button>
+          )}
         </div>
 
-        <button
-          onClick={() => onOpenModal('economy')}
-          title="Xem báo cáo tài chính"
-          className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 hover:bg-white/5 transition-colors whitespace-nowrap"
+        {/* Day & Real-Time Clock */}
+        <div
+          className="flex items-center gap-2 pr-2.5 border-r border-white/10 whitespace-nowrap"
+          title="Thời gian thực đồng bộ theo múi giờ hiện tại (Công viên mở cửa 24/7)"
         >
-          <DollarSign className="w-4 h-4 text-emerald-400" />
-          <span className={`font-mono-num text-base font-bold ${money < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-            ${money.toLocaleString()}
-          </span>
-        </button>
-
-        <div className="flex items-center gap-4 text-xs border-l border-white/10 pl-3">
-          <div
-            className="flex items-center gap-1.5 whitespace-nowrap"
-            title={`Khách đang tham quan (${visitorCount - childCount} người lớn, ${childCount} trẻ em)`}
-          >
-            <Users className="w-3.5 h-3.5 text-sky-400" />
-            <span className="text-slate-400">Khách</span>
-            <span className="font-mono-num font-semibold text-white">{visitorCount}</span>
-          </div>
-
-          <div
-            className="hidden sm:flex items-center gap-1.5 whitespace-nowrap"
-            title="Thú cưng đi cùng khách"
-          >
-            <PawPrint className="w-3.5 h-3.5 text-amber-400" />
-            <span className="font-mono-num font-semibold text-white">{petCount}</span>
-          </div>
-
-          <div className="flex items-center gap-1.5 whitespace-nowrap" title="Mức độ hài lòng">
-            <Smile className={`w-3.5 h-3.5 ${satisfaction >= 70 ? 'text-emerald-400' : satisfaction >= 45 ? 'text-amber-400' : 'text-rose-400'}`} />
-            <span className="text-slate-400">Hài lòng</span>
-            <span className="font-mono-num font-semibold text-white">{satisfaction}%</span>
-          </div>
-
-          <div className="flex items-center gap-1.5 whitespace-nowrap" title="Danh tiếng công viên">
-            <Award className="w-3.5 h-3.5 text-amber-400" />
-            <span className="text-slate-400">Danh tiếng</span>
-            <span className="font-mono-num font-semibold text-white">{reputation}%</span>
-          </div>
-        </div>
-
-        <div className="hidden xl:flex items-center gap-3 text-xs border-l border-white/10 pl-3">
-          <div
-            className={`flex items-center gap-1 whitespace-nowrap ${powerOk ? 'text-slate-300' : 'text-rose-400 font-semibold'}`}
-            title="Công suất Điện (Đang dùng / Tổng cấp)"
-          >
-            <Zap className="w-3.5 h-3.5 text-yellow-400" />
-            <span className="font-mono-num">{powerDemand}/{powerSupply}</span>
-          </div>
-          <div
-            className={`flex items-center gap-1 whitespace-nowrap ${waterOk ? 'text-slate-300' : 'text-rose-400 font-semibold'}`}
-            title="Lưu lượng Nước (Đang dùng / Tổng cấp)"
-          >
-            <Droplets className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="font-mono-num">{waterDemand}/{waterSupply}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Right Cluster: Time, Weather, Speed, Camera Mode, Save & Audio */}
-      <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-xl border border-white/10 bg-[#090e1a]/90 px-3 py-2 shadow-2xl">
-        {/* Day & Time */}
-        <div className="flex items-center gap-2 pr-2.5 border-r border-white/10 whitespace-nowrap">
           <span className="text-xs font-medium text-slate-400">Ngày {day}</span>
           <span className="font-mono-num text-sm font-bold text-white">{formatHour(timeOfDay)}</span>
           <span className="text-[11px] text-amber-300/90">{getPhaseLabel(timeOfDay)}</span>
@@ -868,7 +829,7 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal, onOpenTikTok, onEnt
           </div>
         )}
 
-        {/* Quality, Auto-FPS, PWA Install, Save, Fullscreen & Audio */}
+        {/* Quality, Auto-FPS, PWA Install, Parade, Live & Audio */}
         <div className="flex items-center gap-1 pl-1 border-l border-white/10">
           <button
             onClick={() => setGraphicsQuality(nextQuality.id)}
@@ -922,7 +883,7 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal, onOpenTikTok, onEnt
             onClick={onOpenTikTok}
             title="Kết nối TikTok Live, mã QR & quản lý nhân vật 3D"
             className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              tiktokStatus.connected
+              tiktokStatus.connected || isLiveRoomActive
                 ? 'bg-rose-500 text-white border border-rose-300/60 hover:bg-rose-400'
                 : 'bg-rose-500/15 text-rose-300 border border-rose-400/30 hover:bg-rose-500/25'
             }`}
@@ -935,6 +896,30 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal, onOpenTikTok, onEnt
               </span>
             )}
           </button>
+          {(isLiveRoomActive || tiktokStatus.connected) && (
+            <div className="flex items-center gap-1 rounded-lg border border-cyan-400/30 bg-cyan-500/10 px-1.5 py-0.5 text-[11px] whitespace-nowrap">
+              <button
+                type="button"
+                onClick={() => addVirtualGuests(5)}
+                title="Thêm 5 khách tham quan ảo vào công viên"
+                className="flex items-center gap-1 rounded px-1.5 py-1 font-semibold text-cyan-200 hover:bg-cyan-500/25"
+              >
+                <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                <span>+5 khách ảo</span>
+              </button>
+              {(virtualGuestCount > 0 || virtualGuestQuota > 0) && (
+                <button
+                  type="button"
+                  onClick={() => setVirtualGuestQuota(0)}
+                  title="Ẩn toàn bộ khách tham quan ảo"
+                  className="flex items-center gap-1 rounded px-1.5 py-1 font-semibold text-slate-300 hover:bg-white/10 hover:text-white"
+                >
+                  <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                  <span className="font-mono-num">{virtualGuestCount}</span>
+                </button>
+              )}
+            </div>
+          )}
           <button
             onClick={onEnterViewer}
             title="Vào trực tiếp công viên 3D với tư cách Người chơi"
@@ -1030,6 +1015,110 @@ export const TopHud: React.FC<TopHudProps> = ({ onOpenModal, onOpenTikTok, onEnt
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2 (BELOW MAIN BAR): Stats & Brand Bar — freely draggable */}
+      <div
+        {...statsBarDrag.dragProps}
+        style={statsBarDrag.dragStyle}
+        title="Kéo khoảng trống trên thanh số liệu để di chuyển tự do"
+        className={`pointer-events-auto flex w-fit max-w-full flex-wrap items-center gap-3 rounded-xl border border-white/10 bg-[#090e1a]/90 px-4 py-2 shadow-2xl cursor-grab active:cursor-grabbing ${
+          statsBarDrag.isDragging ? 'ring-1 ring-amber-400/50 select-none' : ''
+        }`}
+      >
+        <div className="flex items-center gap-1 text-slate-500 -ml-1">
+          <GripVertical className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          {statsBarDrag.hasMoved && (
+            <button
+              type="button"
+              onClick={statsBarDrag.resetOffset}
+              title="Đặt lại vị trí thanh số liệu"
+              className="rounded p-0.5 text-slate-400 hover:bg-white/10 hover:text-amber-300"
+            >
+              <RotateCcw className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5 pr-3 border-r border-white/10">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-400 font-display font-bold text-sm">
+            PE
+          </div>
+          <div>
+            <h1 className="font-display text-sm font-bold tracking-wide text-white leading-tight whitespace-nowrap">
+              PARK EMPIRE 3D
+            </h1>
+            <div className="flex items-center gap-1.5 text-[11px] text-slate-400 font-mono-num">
+              <span>Cấp {level}</span>
+              <span aria-hidden="true">·</span>
+              <span>{xp} XP</span>
+            </div>
+          </div>
+        </div>
+
+        <button
+          onClick={() => onOpenModal('economy')}
+          title="Xem báo cáo tài chính"
+          className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 hover:bg-white/5 transition-colors whitespace-nowrap"
+        >
+          <DollarSign className="w-4 h-4 text-emerald-400" />
+          <span className={`font-mono-num text-base font-bold ${money < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+            ${money.toLocaleString()}
+          </span>
+        </button>
+
+        <div className="flex items-center gap-4 text-xs border-l border-white/10 pl-3">
+          <div
+            className="flex items-center gap-1.5 whitespace-nowrap"
+            title={`Khách đang tham quan (${visitorCount - childCount} người lớn, ${childCount} trẻ em)`}
+          >
+            <Users className="w-3.5 h-3.5 text-sky-400" />
+            <span className="text-slate-400">Khách</span>
+            <span className="font-mono-num font-semibold text-white">{visitorCount}</span>
+            {isLiveRoomActive && (
+              <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-200">
+                Live {liveViewerCount}
+              </span>
+            )}
+          </div>
+
+          <div
+            className="hidden sm:flex items-center gap-1.5 whitespace-nowrap"
+            title="Thú cưng đi cùng khách"
+          >
+            <PawPrint className="w-3.5 h-3.5 text-amber-400" />
+            <span className="font-mono-num font-semibold text-white">{petCount}</span>
+          </div>
+
+          <div className="flex items-center gap-1.5 whitespace-nowrap" title="Mức độ hài lòng">
+            <Smile className={`w-3.5 h-3.5 ${satisfaction >= 70 ? 'text-emerald-400' : satisfaction >= 45 ? 'text-amber-400' : 'text-rose-400'}`} />
+            <span className="text-slate-400">Hài lòng</span>
+            <span className="font-mono-num font-semibold text-white">{satisfaction}%</span>
+          </div>
+
+          <div className="flex items-center gap-1.5 whitespace-nowrap" title="Danh tiếng công viên">
+            <Award className="w-3.5 h-3.5 text-amber-400" />
+            <span className="text-slate-400">Danh tiếng</span>
+            <span className="font-mono-num font-semibold text-white">{reputation}%</span>
+          </div>
+        </div>
+
+        <div className="hidden xl:flex items-center gap-3 text-xs border-l border-white/10 pl-3">
+          <div
+            className={`flex items-center gap-1 whitespace-nowrap ${powerOk ? 'text-slate-300' : 'text-rose-400 font-semibold'}`}
+            title="Công suất Điện (Đang dùng / Tổng cấp)"
+          >
+            <Zap className="w-3.5 h-3.5 text-yellow-400" />
+            <span className="font-mono-num">{powerDemand}/{powerSupply}</span>
+          </div>
+          <div
+            className={`flex items-center gap-1 whitespace-nowrap ${waterOk ? 'text-slate-300' : 'text-rose-400 font-semibold'}`}
+            title="Lưu lượng Nước (Đang dùng / Tổng cấp)"
+          >
+            <Droplets className="w-3.5 h-3.5 text-cyan-400" />
+            <span className="font-mono-num">{waterDemand}/{waterSupply}</span>
           </div>
         </div>
       </div>
