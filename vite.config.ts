@@ -7,6 +7,7 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   return {
+    base: '/x-y-c-ng-vi-n-3d/',
     plugins: [
       react(),
       tailwindcss(),
