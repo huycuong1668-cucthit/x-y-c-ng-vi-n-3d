@@ -1,5 +1,5 @@
-import { BUILDING_MAP, GRID_SIZE } from './catalog';
-import { PathNode, PlacedBuilding } from '../types/game';
+import { BUILDING_MAP, GRID_SIZE } from './catalog.ts';
+import type { PathNode, PlacedBuilding } from '../types/game.ts';
 
 function starterUid(index: number): string {
   return `starter_b_${index}`;

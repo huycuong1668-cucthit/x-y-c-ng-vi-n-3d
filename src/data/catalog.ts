@@ -1,4 +1,4 @@
-import { BuildingDefinition, LandZone, QuestItem, AchievementItem, StaffRole } from '../types/game';
+import type { BuildingDefinition, LandZone, QuestItem, AchievementItem, StaffRole } from '../types/game.ts';
 
 export const GRID_SIZE = 4; // 4 meters per grid cell
 

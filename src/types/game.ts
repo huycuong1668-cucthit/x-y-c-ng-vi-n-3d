@@ -1,5 +1,5 @@
-import type { BodyBuildType, OutfitStyle, WearableAccessoryId } from '../data/cosmetics';
-export type { BodyBuildType, OutfitStyle, WearableAccessoryId } from '../data/cosmetics';
+import type { BodyBuildType, OutfitStyle, WearableAccessoryId } from '../data/cosmetics.ts';
+export type { BodyBuildType, OutfitStyle, WearableAccessoryId } from '../data/cosmetics.ts';
 
 export type BuildingCategory =
   | 'rides'

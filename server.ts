@@ -10,13 +10,13 @@ import { WebSocket, WebSocketServer } from 'ws';
 import {
   ACCESSORY_CATALOG,
   BODY_BUILD_PRESETS,
-  BodyBuildType,
+  type BodyBuildType,
   DEFAULT_COSMETIC_PRICES,
   normalizeCosmeticPrices,
   OUTFIT_CATALOG,
-  OutfitStyle,
+  type OutfitStyle,
   SKIN_TONE_PRESETS,
-  WearableAccessoryId,
+  type WearableAccessoryId,
 } from './src/data/cosmetics.ts';
 import { buildStarterParkLayout } from './src/data/starterPark.ts';
 import type {
